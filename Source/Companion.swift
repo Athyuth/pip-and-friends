@@ -25,9 +25,9 @@ final class Companion {
     var limbs=[[Node]](), plume=[Node]()
     var strideBlend:CGFloat=0, wag:CGFloat=0
     // Overlapping weights keep the fur continuous across flexing joints.
-    func skin(_ mesh:SCNGeometry,_ parent:Node,_ count:Int,_ along:(Int,Float)->Float)->[Node] {
+    func skinWeights(_ mesh:SCNGeometry,_ count:Int,_ along:(Int,Float)->Float)->(SCNGeometrySource,SCNGeometrySource) {
         let points=mesh.sources(for:.vertex)[0]
-        let bones=(0..<count).map{_ in joint(parent,0,0,0)}
+
         var ids=[UInt16](), weights=[Float]()
         points.data.withUnsafeBytes { raw in
             for i in 0..<points.vectorCount {
@@ -41,10 +41,14 @@ final class Companion {
         }
         let w=SCNGeometrySource(data:weights.withUnsafeBytes{Data($0)},semantic:.boneWeights,vectorCount:points.vectorCount,usesFloatComponents:true,componentsPerVector:2,bytesPerComponent:4,dataOffset:0,dataStride:8)
         let id=SCNGeometrySource(data:ids.withUnsafeBytes{Data($0)},semantic:.boneIndices,vectorCount:points.vectorCount,usesFloatComponents:false,componentsPerVector:2,bytesPerComponent:2,dataOffset:0,dataStride:4)
+        return (w,id)
+    }
+    func skin(_ mesh:SCNGeometry,_ parent:Node,_ count:Int,_ sources:(SCNGeometrySource,SCNGeometrySource))->[Node] {
+        let bones=(0..<count).map{_ in joint(parent,0,0,0)}
         let node=Node(geometry:mesh)
         parent.addChildNode(node)
         let bind=bones.map{_ in NSValue(scnMatrix4:SCNMatrix4Identity)}
-        node.skinner=SCNSkinner(baseGeometry:mesh,bones:bones,boneInverseBindTransforms:bind,boneWeights:w,boneIndices:id)
+        node.skinner=SCNSkinner(baseGeometry:mesh,bones:bones,boneInverseBindTransforms:bind,boneWeights:sources.0,boneIndices:sources.1)
         return bones
     }
     func swingTail(_ cycle:CGFloat,_ run:CGFloat,_ fast:CGFloat,_ low:CGFloat){
@@ -77,7 +81,7 @@ final class Companion {
     static func sculpt(_ name:String)throws->SCNGeometry {
         let path=Bundle.main.resourceURL!.appendingPathComponent("Pets/"+name+".mesh")
         let bytes=try Data(contentsOf:path,options:.mappedIfSafe)
-        let n=Int(bytes.withUnsafeBytes{$0.load(as:UInt32.self)})
+        guard let (n,_)=meshCounts(bytes,stride:40) else {throw CocoaError(.fileReadCorruptFile)}
         func attr(_ key:SCNGeometrySource.Semantic,_ off:Int,_ size:Int)->SCNGeometrySource {
             SCNGeometrySource(data:bytes,semantic:key,vectorCount:n,usesFloatComponents:true,componentsPerVector:size,bytesPerComponent:4,dataOffset:8+off,dataStride:40)
         }
@@ -98,6 +102,9 @@ final class Companion {
         head.geometry=try Self.sculpt(name+"Head")
         body.geometry=try Self.sculpt(name+"Body")
         let leg=try Self.sculpt(name+"Leg")
+        let legWeights=skinWeights(leg,3){ _,y in
+            y > -0.39 ? -y/0.39 : 1+(-y-0.39)/0.32
+        }
         let ink=0x382328
         let kitten=cat
         let depth:CGFloat=cat ? 1.143:1.305
@@ -105,9 +112,7 @@ final class Companion {
         for s:CGFloat in [-1,1] {
             for z:CGFloat in [-0.76,0.44] {
                 let limb=joint(root,s*0.391,1,z)
-                limbs.append(skin(leg,limb,3){ _,y in
-                    y > -0.39 ? -y/0.39 : 1+(-y-0.39)/0.32
-                })
+                limbs.append(skin(leg,limb,3,legWeights))
                 legs.append(limb)
             }
             let ear=joint(head,s*(cat ? 0.641:0.899),cat ? 0.59:0.53,-0.036)
@@ -179,7 +184,7 @@ final class Companion {
             let r:Float=(kitten ? 0.268:0.176)*pow(max(0,sin(.pi*u)),0.49)
             return P3(r*cos(a),1.44*u,-0.57*sin(u*2.57)+r*sin(a))
         }
-        plume=skin(brush,tail,10){i,_ in Float(i/32)/6}
+        plume=skin(brush,tail,10,skinWeights(brush,10){i,_ in Float(i/32)/6})
         let collar=SCNTorus(ringRadius:0.56,pipeRadius:0.083)
         collar.firstMaterial?.diffuse.contents=color(cat ? 0x27a999:0xd54e47)
         let band=joint(body,0,0.558,0.492)

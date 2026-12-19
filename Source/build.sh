@@ -1,7 +1,9 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-app=$(mktemp -d)/Pip.app
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+app="$tmp/Pip.app"
 mkdir -p "$app/Contents/MacOS"
 mkdir -p "$app/Contents/Resources"
 cp Pip.icns Achoo.wav Baby.mesh "$app/Contents/Resources/"

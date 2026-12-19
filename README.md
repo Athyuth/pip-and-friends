@@ -69,3 +69,9 @@ python3 elephant.py
 python3 characters.py
 python3 sneeze.py
 ```
+
+## Test on macOS
+
+Run `bash Tests/run.sh` from the repository root in a logged-in Mac desktop session. A temporary build opens the pets using separate preferences, simulates interactions and closes when the checks finish.
+
+Use `bash Tests/run.sh --all` to include a performance check. It reports the median of five 120-update batches after a warm-up, first with three birds and then without birds. These timings measure animation updates, excluding display refresh and GPU completion.

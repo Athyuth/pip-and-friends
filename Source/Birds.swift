@@ -153,7 +153,8 @@ final class Finch:SCNView {
         let flap=(0.12+0.83*sin(t*24))*(1-landing)-1.12*landing
         wings[0].eulerAngles.z = -flap;wings[1].eulerAngles.z=flap
         let p=CGPoint(x:pos.x-20,y:pos.y-20)
-        panel.setFrameOrigin(p)
+        let aligned=CGPoint(x:p.x.rounded(),y:p.y.rounded())
+        if panel.frame.origin != aligned {panel.setFrameOrigin(aligned)}
         pointOfView?.position=V((panel.frame.minX-p.x)*0.1,(panel.frame.minY-p.y)*0.1,6)
     }
 }
@@ -198,7 +199,7 @@ final class Flock {
         UserDefaults.standard.set(count,forKey:"birdCount")
     }
     private func place(_ b:Finch,_ i:Int,_ on:Bool){
-        let r=NSScreen.main!.visibleFrame
+        guard let r=NSScreen.main?.visibleFrame else {return}
         let k=i%3
         b.pos=CGPoint(x:[r.minX-40,r.maxX+40,r.midX][k],y:[r.midY,r.midY+r.height*0.21,r.maxY+40][k])
         if i>=3 {b.pos.x+=k==2 ? r.width*0.25:0;b.pos.y-=k==2 ? 0:r.height*0.23}
@@ -209,6 +210,7 @@ final class Flock {
     }
     func set(_ on:Bool){
         enabled=on
+        family.updateTimer()
         UserDefaults.standard.set(!on,forKey:"birdsOff")
         nextPlay=time+10
         lastApproach=time-10
@@ -257,8 +259,8 @@ final class Flock {
         guard enabled,let r=NSScreen.main?.visibleFrame else {return}
         time+=dt
         let sleepers=family.pets.filter {
-            family.enabled($0.species) && $0.panel.isVisible && $0.panel.screen==NSScreen.main &&
-            $0.asleep>0.97 && !$0.pressed && !$0.paused
+            $0.asleep>0.97 && family.enabled($0.species) && $0.panel.isVisible && $0.panel.screen==NSScreen.main &&
+            !$0.pressed && !$0.paused
         }
         var free=sleepers.filter { pet in !birds.contains{$0.sleeper === pet} }
         if !free.isEmpty && time-lastApproach>3,
@@ -301,7 +303,7 @@ final class Flock {
             for b in birds {b.panel.orderFrontRegardless()}
         }
         let origin=CGPoint(x:r.maxX-209,y:r.maxY-78)
-        if branch.frame.origin != origin {branch.setFrameOrigin(origin)}
+        if occupied && branch.frame.origin != origin {branch.setFrameOrigin(origin)}
         let before=twig.amount
         twig.amount=occupied ? min(1,before+dt/2.4):max(0,before-dt/1.25)
         if before != twig.amount {twig.needsDisplay=true}
@@ -325,8 +327,8 @@ final class Flock {
                 y+=(floor+119+33*sin(t*2.34)-y)*enter
             }
             let slot=slots[i]
-            var px=branch.frame.minX+slot*0.75
-            var py=branch.frame.minY+Twig.height(slot)*74/98+13
+            var px=origin.x+slot*0.75
+            var py=origin.y+Twig.height(slot)*74/98+13
             if let pet=b.sleeper {
                 let head=pet.companion?.head ?? pet.pet.head
                 let top=pet.projectPoint(head.convertPosition(V(0,pet.species==0 ? 1.18:0.91,0),to:nil))
@@ -336,8 +338,7 @@ final class Flock {
             if b.motion == .approaching || b.motion == .resting {
                 let travel=time-b.since
                 if travel>=0 {
-                    if b.approach==nil {b.approach=b.pos}
-                    let from=b.approach!
+                    let from=b.approach ?? b.pos
                     let u=ease(travel/3.12)
                     x=from.x+(px-from.x)*u
                     y=from.y+(py-from.y)*u+sin(.pi*u)*min(64,abs(py-from.y)*0.28)
@@ -364,6 +365,7 @@ final class Meadow {
     var tufts=[Node](),petals=[Node]()
     var time:CGFloat=0, last:CGFloat = -1
     var surface=CGRect.null
+    private var groundWidth:CGFloat=0
     init(){
         panel.level=NSWindow.Level(rawValue:NSWindow.Level.floating.rawValue-1)
         panel.contentView=view
@@ -445,7 +447,8 @@ final class Meadow {
         let dock=pet.dock
         let floor=dock.isNull ? area.minY:dock.minY
         let frame=NSRect(x:area.minX,y:floor,width:area.width,height:140+max(0,(dock.isNull ? floor:dock.maxY)-floor))
-        if frame != panel.frame || dock != surface {
+        if frame != panel.frame || dock != surface || groundWidth != pet.bounds.width {
+            groundWidth=pet.bounds.width
             surface=dock
             panel.setFrame(frame,display:false)
             let camera=view.pointOfView!

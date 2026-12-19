@@ -196,9 +196,10 @@ final class PetDashboard:NSViewController {
     }
     func refresh(){
         guard labels.count==3 else {return}
-        birdLabel.stringValue=family.flock.label
+        let status=family.flock.label
+        if birdLabel.stringValue != status {birdLabel.stringValue=status}
         let count=family.flock.birds.count
-        birdCount.stringValue=String(count)
+        if birdCount.integerValue != count {birdCount.integerValue=count}
         for case let b as NSButton in view.subviews where b.tag==88 || b.tag==89 {
             b.isEnabled=b.tag==88 ? count>1:count<family.flock.limit
         }
@@ -214,9 +215,10 @@ final class PetDashboard:NSViewController {
         for (i,p) in family.pets.enumerated(){
             let hidden = !family.enabled(i)
             let tip=(hidden ? "Show ":"Hide ")+names[i]
-            faces[i].toolTip=tip;faces[i].setAccessibilityLabel(tip)
+            if faces[i].toolTip != tip {faces[i].toolTip=tip;faces[i].setAccessibilityLabel(tip)}
             faces[i].alphaValue=hidden ? 0.48:1
-            labels[i].stringValue=p.activityLabel
+            let activity=p.activityLabel
+            if labels[i].stringValue != activity {labels[i].stringValue=activity}
             let b=buttons[i][2]
             let hint=hidden ? tip:(p.tuckedIn ? "Wake ":"Put to sleep — ")+names[i]
             if b.toolTip != hint {
@@ -248,7 +250,7 @@ final class PetDashboard:NSViewController {
             if !family.enabled(p.species) {family.setVisible(family.visible | (1<<p.species))}
             else {
                 switch tag%10 {
-                case 0: p.clearToy();p.petMe()
+                case 0: p.petMe()
                 case 1: p.feed()
                 case 2:
                     if p.tuckedIn {p.resetAction()}

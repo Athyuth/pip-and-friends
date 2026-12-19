@@ -18,7 +18,8 @@ func color(_ c:Int)->NSColor {
 @discardableResult func ball(_ p:Node,_ x:CGFloat,_ y:CGFloat,_ z:CGFloat,_ a:CGFloat,_ b:CGFloat,_ d:CGFloat,_ c:Int)->Node {
     let n=joint(p,x,y,z)
     let g=SCNSphere(radius:1)
-    g.segmentCount=32
+    // Tiny details (pupils, toes, kibble) occupy only a few pixels.
+    g.segmentCount = max(a,b,d)<0.16 ? 12:24
     let m=SCNMaterial()
     m.diffuse.contents=color(c)
     m.lightingModel = .blinn
@@ -89,12 +90,21 @@ func surface(_ rows:Int,_ count:Int,_ tint:Int,_ sample:(Int,Float)->P3)->SCNGeo
     g.materials=[m]
     return g
 }
+// Each mesh starts with little-endian vertex and triangle counts.
+func meshCounts(_ data:Data,stride:Int)->(Int,Int)? {
+    guard data.count>=8 else {return nil}
+    let vertices=Int(data.withUnsafeBytes{$0.loadUnaligned(as:UInt32.self)})
+    let faces=Int(data.withUnsafeBytes{$0.loadUnaligned(fromByteOffset:4,as:UInt32.self)})
+    guard vertices>0,faces>0,data.count==8+vertices*stride+faces*12 else {return nil}
+    return (vertices,faces)
+}
+
 final class Elephant {
     let scene=SCNScene(), root=Node(), head=Node(), camera=Node()
     var legs=[Node](), ears=[Node](), eyes=[Node](), trunk=[Node]()
     var body=Node(), tail=Node()
     let cane=Node(), shadow=Node(), heart=Node()
-    init(){
+    init(includeModel:Bool=true){
         let world=scene.rootNode
         world.addChildNode(root)
         world.addChildNode(camera)
@@ -123,6 +133,16 @@ final class Elephant {
         for i in 1...6 {
             let r=CGFloat(i)*0.09
             ball(shadow,0,0,0,0.66+r,0.016,0.68+r,0x161737).opacity=0.045
+        }
+        world.addChildNode(heart)
+        for s:CGFloat in [-1,1] {
+            ball(heart,s*0.079,0,0,0.138,0.228,0.105,0xff315d).eulerAngles.z = -s*0.68
+        }
+        // Companions use the same camera, shadow, heart and gaze controls.
+        // They have their own skinned geometry and need no elephant bones.
+        guard includeModel else {
+            trunk=[Node()]
+            return
         }
         makeBaby()
         tail=joint(body,0,0.12,-1.03)
@@ -156,18 +176,20 @@ final class Elephant {
             leaf.eulerAngles.z = -0.23-CGFloat(i)*0.42
         }
         makeCrown()
-        world.addChildNode(heart)
-        for s:CGFloat in [-1,1] {
-            ball(heart,s*0.079,0,0,0.138,0.228,0.105,0xff315d).eulerAngles.z = -s*0.68
-        }
     }
     let babyMaterial=SCNMaterial()
     var joints=[Node]()
     let snout=Node()
     func makeBaby(){
         guard let url=Bundle.main.url(forResource:"Baby",withExtension:"mesh"),
-              let bytes=try? Data(contentsOf:url,options:.mappedIfSafe) else {fatalError("Missing Baby.mesh")}
-        let count=Int(bytes.withUnsafeBytes{$0.load(as:UInt32.self)}), faces=Int(bytes.withUnsafeBytes{$0.load(fromByteOffset:4,as:UInt32.self)})
+              let bytes=try? Data(contentsOf:url,options:.mappedIfSafe),
+              let (count,faces)=meshCounts(bytes,stride:64) else {
+            let alert=NSAlert()
+            alert.messageText="Pip couldn’t load the elephant model."
+            alert.informativeText="Baby.mesh is missing or incomplete. Rebuild or reinstall Pip."
+            alert.runModal()
+            exit(EXIT_FAILURE)
+        }
         func source(_ key:SCNGeometrySource.Semantic,_ offset:Int,_ size:Int)->SCNGeometrySource{
             SCNGeometrySource(data:bytes,semantic:key,vectorCount:count,usesFloatComponents:true,componentsPerVector:size,bytesPerComponent:4,dataOffset:8+offset,dataStride:56)
         }
@@ -199,15 +221,7 @@ final class Elephant {
         let ids=SCNGeometrySource(data:bytes.subdata(in:(8+56*count)..<(8+64*count)),semantic:.boneIndices,vectorCount:count,usesFloatComponents:false,componentsPerVector:4,bytesPerComponent:2,dataOffset:0,dataStride:8)
         let mesh=Node(geometry:geometry)
         root.addChildNode(mesh)
-        var wt=[SIMD4<Float>]()
-        bytes.withUnsafeBytes { raw in
-            let buf=raw.bindMemory(to:Float.self)
-            for i in 0..<count {
-                let k=i*14+12
-                wt.append(SIMD4(buf[k],buf[k+1],buf[k+2],buf[k+3]))
-            }
-        }
-        let weight=SCNGeometrySource(data:wt.withUnsafeBytes{Data($0)},semantic:.boneWeights,vectorCount:count,usesFloatComponents:true,componentsPerVector:4,bytesPerComponent:4,dataOffset:0,dataStride:16)
+        let weight=source(.boneWeights,40,4)
         mesh.skinner=SCNSkinner(baseGeometry:geometry,bones:joints,boneInverseBindTransforms:bind,boneWeights:weight,boneIndices:ids)
 
     }
@@ -216,6 +230,7 @@ final class Elephant {
     var pivotDirection:CGFloat=0
     var planted:CGFloat=0
     func bendNose(){
+        guard !joints.isEmpty else {return}
         // Foot targets stay level through stance. Blend into the hip rotation for folds and kicks.
         for (i,leg) in legs.enumerated(){
             let foot=joints[13+i]
@@ -356,7 +371,7 @@ final class Elephant {
             n.eulerAngles.z += cheer*(side*curl+0.042*sway-n.eulerAngles.z)
         }
         let wink=beat(1.89,0.32)
-        eyes[side>0 ? 0 : 1].scale.y *= 1-0.94*wink
+        if !eyes.isEmpty {eyes[side>0 ? 0 : 1].scale.y *= 1-0.94*wink}
         let pop=ease((t-1.26)/0.22)*(1-ease((t-2.40)/0.32))
         crown.isHidden=pop<=0
         let size=pop*(1+0.09*beat(1.40,0.27))
@@ -400,6 +415,9 @@ final class Elephant {
         head.eulerAngles.y = -yaw*0.29
         head.eulerAngles.z=0.048*sin(t*2)*(1-sleep)+0.22*sleep+0.22*sin(love*6.28)
         head.eulerAngles.x=0.037*run*sin(2*phase-0.63)+0.11*sleep+0.13*settle+0.12*droop-0.16*stretch-0.19*sin(love*3.14)
+        heart.opacity=min(1,love*4)
+        heart.position=V(0.45,3.93-love*0.57,1)
+        guard !joints.isEmpty else {trunk[0].eulerAngles=V();return}
         head.position.y=2.33+0.016*sin(t*3)*(1-run)-0.32*bob+0.15*stand-0.38*sleep+0.031*breath-0.06*settle+0.05*stretch
         for (i,n) in legs.enumerated(){
             let rear=i%2==0
@@ -439,9 +457,7 @@ final class Elephant {
             n.eulerAngles.x = i==0 ? -0.265-0.42*sleep+0.109*run*sin(phase-0.82)-0.31*trumpet-0.16*stretch : base-0.016*wave-0.078*trumpet-0.06*love
             n.eulerAngles.z=0.013*wave+bendSide*(i<5 ? 0.004 : (i<8 ? 0.186 : 0.429))+0.025*sleep+0.148*run*sin(phase-CGFloat(i)*0.105)
         }
-        bendNose()
-        heart.opacity=min(1,love*4)
-        heart.position=V(0.45,3.93-love*0.57,1)
+
     }
 }
 
@@ -455,6 +471,12 @@ enum Soccer {
     static let goal=NSSize(width:300,height:210)
     static let netInset:CGFloat=42
 }
+// The ball is rigid. Share its stitched geometry between games and views.
+private let soccerModel:Node = {
+    let model=Node()
+    matchBall(model)
+    return model.flattenedClone()
+}()
 func matchBall(_ parent:Node){
     var pts=[P3]()
     let g:Float=(1+sqrt(5))/2
@@ -716,7 +738,8 @@ final class Butterfly {
 }
 
 final class PetView:SCNView {
-    let pet=Elephant()
+    // Resolve the species before allocating Pip’s mesh.
+    lazy var pet=Elephant(includeModel:species==0)
     var start=NSPoint.zero, origin=NSPoint.zero
     var dragging=false, pressed=false, paused=false
     var direction:CGFloat=1, phase:CGFloat=0, yaw:CGFloat=0, love:CGFloat=0
@@ -731,7 +754,7 @@ final class PetView:SCNView {
     var lids:CGFloat=0
     var gust=[Node]()
     var soundEnabled = !UserDefaults.standard.bool(forKey:"muteSneeze")
-    let sneezeSound=Bundle.main.url(forResource:"Achoo",withExtension:"wav").flatMap{NSSound(contentsOf:$0,byReference:false)}
+    lazy var sneezeSound=Bundle.main.url(forResource:"Achoo",withExtension:"wav").flatMap{NSSound(contentsOf:$0,byReference:false)}
     @objc func toggleSound(_ item:NSMenuItem){
         soundEnabled.toggle()
         item.state=soundEnabled ? .on : .off
@@ -763,17 +786,20 @@ final class PetView:SCNView {
             }
         }
         nextLeap=last+2.87
-        visitor=Butterfly((panel.screen ?? NSScreen.main!).frame,panel.frame)
+        guard let screen=panel.screen ?? NSScreen.main else {return}
+        visitor=Butterfly(screen.frame,panel.frame)
         nextStop=last+20
     }
     var autoSoccer = !UserDefaults.standard.bool(forKey:"noAutoSoccer")
     var nextMatch=ProcessInfo.processInfo.systemUptime+Double.random(in:120...240)
     @objc func toggleGames(_ item:NSMenuItem) {
         autoSoccer.toggle()
-        for p in family.pets {p.autoSoccer=autoSoccer}
+        for p in family.pets {
+            p.autoSoccer=autoSoccer
+            p.nextMatch=p.last+Double.random(in:120...240)
+        }
         item.state=autoSoccer ? .on : .off
         UserDefaults.standard.set(!autoSoccer,forKey:"noAutoSoccer")
-        nextMatch=last+Double.random(in:120...240)
     }
     var following=false
     var meal:CGFloat=0
@@ -792,6 +818,7 @@ final class PetView:SCNView {
         let h=CGFloat(projectPoint(V(0,4,0)).y-projectPoint(V(0,0,0)).y)
         if h>0 { pet.camera.camera!.orthographicScale *= h / (bounds.height*0.91) }
         pet.pose(0,0,0,0,0,false)
+        if species==0 {pet.bendNose()}
     }
     var companion:Companion?
     var playX:CGFloat?
@@ -821,9 +848,9 @@ final class PetView:SCNView {
                 c.pose(0,0,0,0,0,0,0,V())
                 pet.scene.rootNode.addChildNode(c.root)
                 pet.root.isHidden=true
-            } catch {NSApp.presentError(error);return}
+            } catch {NSApp.presentError(error);exit(EXIT_FAILURE)}
         }
-        let r=NSScreen.main!.visibleFrame
+        guard let r=NSScreen.main?.visibleFrame else {exit(EXIT_FAILURE)}
         panel=NSPanel(contentRect:NSRect(x:r.midX-50,y:r.minY,width:100,height:100),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.backgroundColor = .clear
         panel.isOpaque=false
@@ -834,7 +861,6 @@ final class PetView:SCNView {
         let saved=CGFloat(UserDefaults.standard.double(forKey:index==0 ? "size":"size-\(index)"))
         if saved>=52 && saved<=220 { panel.setContentSize(NSSize(width:saved,height:saved)) }
         setup()
-        sneezeSound?.volume=0.55
         menu=makeMenu(status:false)
     }
     @objc func quitPet(){ NSApp.terminate(nil) }
@@ -856,6 +882,7 @@ final class PetView:SCNView {
         duration=6
     }
     @objc func follow(_ sender:NSMenuItem){
+        clearToy()
         resetAction()
         following.toggle()
         sender.state=following ? .on : .off
@@ -883,7 +910,7 @@ final class PetView:SCNView {
         meal=0
         rest=0
         love=0
-        let area=(panel.screen ?? NSScreen.main!).visibleFrame
+        guard let area=(panel.screen ?? NSScreen.main)?.visibleFrame else {return}
         launchX=panel.frame.midX
         let sign:CGFloat=launchX>area.midX ? -1 : 1
         kickSide=sign
@@ -918,9 +945,9 @@ final class PetView:SCNView {
         v.pointOfView=cam
         spinner=joint(sc.rootNode,0,0,0)
         cam.position.z=2.55
-        let spin=joint(spinner,0,0,0)
+        let spin=soccerModel.clone()
+        spinner.addChildNode(spin)
         spin.eulerAngles=V(0.38,0.23,0)
-        matchBall(spin)
         let key=joint(sc.rootNode,-2,4,3)
         key.light=SCNLight()
         key.light!.type = .directional
@@ -983,7 +1010,8 @@ final class PetView:SCNView {
         let remaining=(finish-runner)*kickSide
         let radius=window.frame.width/2
         let base=ground(at:edge-kickSide*35,area)
-        goalWindow?.setFrameOrigin(NSPoint(x:kickSide>0 ? edge-Soccer.goal.width : edge,y:base))
+        let goalOrigin=NSPoint(x:kickSide>0 ? edge-Soccer.goal.width : edge,y:base)
+        if goalWindow?.frame.origin != goalOrigin {goalWindow?.setFrameOrigin(goalOrigin)}
         var height:CGFloat=0
         if shot<0 && remaining<3 && flight>=1 && dt>0 {
             windup+=dt
@@ -1047,31 +1075,8 @@ final class PetView:SCNView {
         return finish
     }
     var dock=CGRect.null
-    var nextScan:Double=0
     var hop:CGFloat=2, hopOrigin:CGFloat=0, hopTarget:CGFloat=0
     var onDock=false
-    func senseDock(_ screen:NSScreen,_ now:Double) {
-        guard now>nextScan else {return}
-        nextScan=now+0.19
-        let full=screen.frame
-        let reserved=screen.visibleFrame.minY-full.minY
-        let top=NSScreen.screens.first?.frame.maxY ?? full.maxY
-        let windows=CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as? [[String:Any]] ?? []
-        var best=CGRect.null
-        for item in windows where item[kCGWindowOwnerName as String] as? String=="Dock" {
-            guard let raw=item[kCGWindowBounds as String] as? [String:Any],
-                  var rect=CGRect(dictionaryRepresentation:raw as CFDictionary) else {continue}
-            rect.origin.y=top-rect.maxY
-            let clip=rect.intersection(full)
-            guard !clip.isNull, clip.width>135, clip.height>15,clip.height<210,clip.width>clip.height*2,
-                  abs(clip.minY-full.minY)<12 else {continue}
-            if best.isNull || clip.height>best.height {best=clip}
-        }
-        if best.isNull && reserved>12 {
-            best=CGRect(x:full.minX,y:full.minY,width:full.width,height:reserved)
-        }
-        dock=best
-    }
     func ground(at x:CGFloat,_ area:NSRect)->CGFloat {
         guard !dock.isNull else {return area.minY}
         let padding=bounds.width*0.26
@@ -1102,6 +1107,7 @@ final class PetView:SCNView {
         }
     }
     @objc func pausePet(_ sender:NSMenuItem){
+        clearToy()
         resetAction()
         paused.toggle()
         sender.title=paused ? "Resume walking" : "Pause walking"
@@ -1110,7 +1116,6 @@ final class PetView:SCNView {
     @objc func smaller(){ resizePet(-12) }
     func resizePet(_ delta:CGFloat){
         playX=nil;focus=nil
-        if groupX != nil {family.finish()}
         if family.mode==3 {
             family.resizeGroup(delta)
             return
@@ -1120,11 +1125,14 @@ final class PetView:SCNView {
         UserDefaults.standard.set(Double(w),forKey:species==0 ? "size":"size-\(species)")
     }
     func applyWidth(_ w:CGFloat){
+        guard bounds.width != w else {return}
         let mid=panel.frame.midX
         panel.setContentSize(NSSize(width:w,height:w))
         panel.setFrameOrigin(NSPoint(x:mid-w/2,y:panel.frame.minY))
     }
-    @objc func petMe(){ resetAction()
+    @objc func petMe(){
+        clearToy()
+        resetAction()
         love=napTime>0.05 ? 0 : 1
         rest=ProcessInfo.processInfo.systemUptime+1.6 }
     override func acceptsFirstMouse(for event:NSEvent?)->Bool { true }
@@ -1138,7 +1146,7 @@ final class PetView:SCNView {
         guard pressed else {return}
         let p=NSEvent.mouseLocation
         if hypot(p.x-start.x,p.y-start.y)>3 { dragging=true }
-        if dragging { clearToy();hop=2; panel.setFrameOrigin(NSPoint(x:origin.x+p.x-start.x,y:origin.y+p.y-start.y)) }
+        if dragging { clearToy();remainderX=0;hop=2; panel.setFrameOrigin(NSPoint(x:origin.x+p.x-start.x,y:origin.y+p.y-start.y)) }
     }
     override func mouseUp(with event:NSEvent){
         guard pressed else {return}
@@ -1150,20 +1158,20 @@ final class PetView:SCNView {
         pressed=false
     }
     override func rightMouseDown(with event:NSEvent){ menu=makeMenu(status:false);NSMenu.popUpContextMenu(menu!,with:event,for:self) }
-    func step(){
-        let now=ProcessInfo.processInfo.systemUptime
-        let dt=CGFloat(min(now-last,0.07))
+    func step(now:Double=ProcessInfo.processInfo.systemUptime,mouse:NSPoint=NSEvent.mouseLocation){
+        let dt=CGFloat(max(0,min(now-last,0.07)))
         last=now
         strikeTime+=dt
-        let screen=panel.screen ?? NSScreen.main!
+        guard let screen=panel.screen ?? NSScreen.main else {return}
         let r=screen.visibleFrame
-        senseDock(screen,now)
+        dock=family.docks.frame(on:screen,now:now)
         var p=panel.frame.origin
         let w=bounds.width
         let roaming = playX==nil && groupX==nil && !following && action == .auto && !paused && !pressed && toy==nil && meal==0
         if let b=visitor {
             let cue=b.sneeze-0.42
             if soundEnabled && b.age<cue && b.age+dt>=cue {
+                sneezeSound?.volume=0.55
                 sneezeSound?.currentTime=0
                 sneezeSound?.play()
             }
@@ -1181,13 +1189,13 @@ final class PetView:SCNView {
             if Bool.random(){ direction *= -1 }
         }
         love=max(0,love-dt*0.97)
-        let mouse=NSEvent.mouseLocation
         if meal>0 && napTime<0.08 {
             meal=max(0,meal-dt)
             if meal==0 { petMe() }
         }
+        let ballGoal=toy == nil ? nil:updateBall(hop<1.23 ? 0 : dt,r)
         let chasing=toy != nil
-        let goal=chasing ? updateBall(hop<1.23 ? 0 : dt,r) : (groupX ?? playX ?? mouse.x)
+        let goal=ballGoal ?? groupX ?? playX ?? mouse.x
         let dx=(chasing ? goal : max(r.minX+w/2,min(r.maxX-w/2,goal)))-panel.frame.midX
         let excursion=action == .walk || action == .run
         if excursion {
@@ -1280,12 +1288,14 @@ final class PetView:SCNView {
             phase += abs(travel)*2*CGFloat.pi*4.4/(w*0.87*sin(1.18)*strideLength(sprint))
             p.x=max(r.minX,min(r.maxX-w,p.x))
             climb(dt,r,&p)
-            if p != panel.frame.origin { panel.setFrameOrigin(p) }
+            let aligned=NSPoint(x:p.x.rounded(),y:p.y.rounded())
+            if aligned != panel.frame.origin {panel.setFrameOrigin(aligned)}
             remainderX=p.x-panel.frame.origin.x
         }
         if !pressed {
-            let mouse=NSEvent.mouseLocation
-            panel.ignoresMouseEvents=hypot(mouse.x-panel.frame.midX,mouse.y-panel.frame.midY+w*0.09)>w*0.414
+            let frame=panel.frame
+            let outside=hypot(mouse.x-frame.midX,mouse.y-frame.midY+w*0.09)>w*0.414
+            if panel.ignoresMouseEvents != outside {panel.ignoresMouseEvents=outside}
         }
 
         SCNTransaction.begin()
@@ -1303,7 +1313,7 @@ final class PetView:SCNView {
         } else if shot>=0.43 {
             pet.victory(shot-0.43,kickSide)
         }
-        pet.cane.isHidden=species != 0 || meal<=0.32 || napTime>=0.08
+        if species==0 {pet.cane.isHidden=meal<=0.32 || napTime>=0.08}
         if species==0 && meal>0 && napTime<0.08 {
             let lift=min(1,(Meal.duration-meal)*2.4,meal*2.4)
             let chew=pow(sin(meal*4.7),2)
@@ -1375,8 +1385,6 @@ final class PetView:SCNView {
             pet.trunk[0].eulerAngles.x -= gaze*0.19+0.08*reach+0.20*inhale+0.33*achoo+twitch
             for eye in pet.eyes {eye.scale.y *= 1-0.93*max(achoo,inhale*0.65)}
             for (i,ear) in pet.ears.enumerated(){ear.eulerAngles.z += (i==0 ? 1 : -1)*(0.15*inhale-0.25*achoo)}
-            pet.bendNose()
-            let tip=companion?.nose ?? pet.snout.convertPosition(V(),to:nil)
             // Track the departing butterfly, then check both sides and cock the head.
             let search=t-12.65
             let up=ease((dtS-0.48)/0.76)*(1-ease(search/0.48))
@@ -1396,20 +1404,9 @@ final class PetView:SCNView {
                 ear.eulerAngles.y += 0.22*look
                 ear.eulerAngles.z += (i==0 ? -1 : 1)*0.18*tiltHead
             }
-            for (i,n) in gust.enumerated(){
-                let u=(dtS-0.012*CGFloat(i))/0.39
-                n.isHidden=u<0 || u>1
-                if n.isHidden {continue}
-                let angle=0.28+CGFloat(i)*0.2
-                let d=0.085+u*(0.49+0.11*CGFloat(i%3))
-                n.position=V(tip.x+b.trail*d*cos(angle),tip.y+d*sin(angle),tip.z+0.12)
-                n.eulerAngles.z=b.trail*angle
-                n.opacity=1-u
-                n.scale.x=0.043+0.078*sin(.pi*u)
-            }
+
         }
-        pet.bendNose()
-        if species==0 {pet.wakePose(reach,yawn)}
+        if species==0 {pet.bendNose();pet.wakePose(reach,yawn)}
         if snuggle>0 && species==0 {pet.embrace(snuggle)}
         if let other=companion {
             other.leap=leap
@@ -1422,6 +1419,18 @@ final class PetView:SCNView {
         if let b=visitor {
             let t=b.age
             let tip=companion?.nose ?? pet.snout.convertPosition(V(),to:nil)
+            let dtS=t-b.sneeze
+            for (i,n) in gust.enumerated(){
+                let u=(dtS-0.012*CGFloat(i))/0.39
+                n.isHidden=u<0 || u>1
+                if n.isHidden {continue}
+                let angle=0.28+CGFloat(i)*0.2
+                let d=0.085+u*(0.49+0.11*CGFloat(i%3))
+                n.position=V(tip.x+b.trail*d*cos(angle),tip.y+d*sin(angle),tip.z+0.12)
+                n.eulerAngles.z=b.trail*angle
+                n.opacity=1-u
+                n.scale.x=0.043+0.078*sin(.pi*u)
+            }
             let q=projectPoint(tip)
             if t<12.85 {
                 b.flutter(screen.frame,panel.frame,NSPoint(x:panel.frame.minX+q.x,y:panel.frame.minY+q.y))
@@ -1517,14 +1526,19 @@ extension PetView: NSMenuDelegate {
 let app=NSApplication.shared
 let family=Family()
 app.setActivationPolicy(.accessory)
+#if PIP_TESTS
+runChecks()
+#else
 if CommandLine.arguments.count>2 && CommandLine.arguments[1]=="--preview" {
     let v=PetView(frame:NSRect(x:0,y:0,width:420,height:420))
     v.setup()
     v.pet.pose(0,0,0,0,0,false,sit:1)
+    v.pet.bendNose()
     let img=v.snapshot()
     let rep=NSBitmapImageRep(data:img.tiffRepresentation!)!
     try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[2]))
-} else if NSRunningApplication.runningApplications(withBundleIdentifier:"local.pip.friends").count<=1 {
+} else if NSRunningApplication.runningApplications(withBundleIdentifier:Bundle.main.bundleIdentifier ?? "local.pip.friends").count<=1 {
     family.launch()
     app.run()
 }
+#endif

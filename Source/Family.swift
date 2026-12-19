@@ -1,7 +1,64 @@
 import Cocoa
 import SceneKit
 
+// Query the window server once per interval, even on a multi-display desktop.
+final class DockFrames {
+    private var nextScan=0.0
+    private var bounds=[CGRect]()
+    private var frames=[ObjectIdentifier:CGRect]()
+    func frame(on screen:NSScreen,now:Double)->CGRect {
+        let key=ObjectIdentifier(screen)
+        if now>=nextScan {
+            nextScan=now+0.19
+            frames.removeAll(keepingCapacity:true)
+            scan()
+        }
+        if let frame=frames[key] {return frame}
+        let full=screen.frame
+        let reserved=screen.visibleFrame.minY-full.minY
+        var best=CGRect.null
+        for rect in bounds {
+            let clip=rect.intersection(full)
+            guard !clip.isNull, clip.width>135, clip.height>15,clip.height<210,clip.width>clip.height*2,
+                  abs(clip.minY-full.minY)<12 else {continue}
+            if best.isNull || clip.height>best.height {best=clip}
+        }
+        if best.isNull && reserved>12 {
+            best=CGRect(x:full.minX,y:full.minY,width:full.width,height:reserved)
+        }
+        frames[key]=best
+        return best
+    }
+    private func scan(){
+        bounds.removeAll(keepingCapacity:true)
+        guard let top=NSScreen.screens.first?.frame.maxY else {return}
+        let windows=CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as? [[String:Any]] ?? []
+        for item in windows where item[kCGWindowOwnerName as String] as? String=="Dock" {
+            guard let raw=item[kCGWindowBounds as String] as? [String:Any],
+                  var rect=CGRect(dictionaryRepresentation:raw as CFDictionary) else {continue}
+            rect.origin.y=top-rect.maxY
+            bounds.append(rect)
+        }
+    }
+}
+
 final class Family {
+    let docks=DockFrames()
+    private(set) var animationTimer:Timer?
+    private var launched=false
+    func updateTimer(){
+        guard launched else {return}
+        if visible==0 && !flock.enabled {
+            animationTimer?.invalidate()
+            animationTimer=nil
+            meadow.panel.orderOut(nil)
+        } else if animationTimer==nil {
+            last=ProcessInfo.processInfo.systemUptime
+            let timer=Timer(timeInterval:1/60.0,repeats:true){[weak self] _ in self?.tick()}
+            animationTimer=timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+    }
     let status=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     lazy var dashboard=PetDashboard()
     lazy var flock=Flock()
@@ -12,12 +69,11 @@ final class Family {
     func enabled(_ i:Int)->Bool {visible & (1 << i) != 0}
     func canPlay(_ kind:Activity)->Bool { kind == .tag ? visible & 6 == 6 : visible==7 }
     func setVisible(_ mask:Int){
-        guard mask != visible else {return}
+        guard mask != visible,let area=NSScreen.main?.visibleFrame else {return}
         if team.contains(where:{mask & (1 << $0.species)==0}) {finish()}
         let prior=visible
         visible=mask
         mode=3
-        let area=NSScreen.main!.visibleFrame
         for (i,p) in pets.enumerated(){
             if !enabled(i) {
                 p.clearToy();p.resetAction()
@@ -39,6 +95,7 @@ final class Family {
         next=ProcessInfo.processInfo.systemUptime+15
         UserDefaults.standard.set(3,forKey:"roster")
         UserDefaults.standard.set(mask,forKey:"visiblePets")
+        updateTimer()
         dashboard.refresh()
     }
     var next=0.0, last=0.0, age:CGFloat=0
@@ -62,18 +119,20 @@ final class Family {
         let mask=UserDefaults.standard.object(forKey:"visiblePets") as? Int
         show((0...3).contains(saved) ? saved:3,mask:mask)
         flock.launch()
-        RunLoop.main.add(Timer(timeInterval:1/60.0,repeats:true){[weak self] _ in self?.tick()},forMode:.common)
+        launched=true
+        updateTimer()
     }
     // Preserve the size ordering in group mode and remember independent solo preferences.
     var base:CGFloat = CGFloat(UserDefaults.standard.double(forKey:"groupSize"))
     func width(_ i:Int)->CGFloat {
         if mode==3 {
-            return ((base>0 ? base:144)*[1,0.375,0.62][i]).rounded()
+            return (((120...220).contains(base) ? base:144)*[1,0.375,0.62][i]).rounded()
         }
         let solo=CGFloat(UserDefaults.standard.double(forKey:i==0 ? "size":"size-\(i)"))
         return (52...220).contains(solo) ? solo:100
     }
     func resizeGroup(_ change:CGFloat){
+        if !team.isEmpty {finish()}
         base=max(120,min(220,width(0)+change))
         UserDefaults.standard.set(Double(base),forKey:"groupSize")
         for p in pets {p.applyWidth(width(p.species))}
@@ -82,9 +141,10 @@ final class Family {
         finish()
         mode=index
         visible=index==3 ? ((mask ?? 7) & 7) : 1<<index
-        let screen=NSScreen.main!.visibleFrame
+        guard let screen=NSScreen.main?.visibleFrame else {return}
         last=ProcessInfo.processInfo.systemUptime
         for (i,p) in pets.enumerated(){
+            p.meal=0;p.love=0;p.pressed=false;p.dragging=false
             p.clearToy()
             p.applyWidth(width(i))
             p.resetAction()
@@ -108,6 +168,7 @@ final class Family {
         UserDefaults.standard.set(index,forKey:"roster")
         UserDefaults.standard.set(visible,forKey:"visiblePets")
         next=last+Double.random(in:10...18)
+        updateTimer()
         dashboard.refresh()
     }
     // Keep the kitten's panel for hit testing, but render her with Pip for depth occlusion.
@@ -152,7 +213,7 @@ final class Family {
     func start(manual:Bool){
         guard canPlay(.soccer) else {return}
         finish()
-        let screen=pets[0].panel.screen ?? NSScreen.main!
+        guard let screen=pets[0].panel.screen ?? NSScreen.main else {return}
         if manual {
             for p in pets {
                 p.resetAction();p.clearToy();p.meal=0;p.love=0
@@ -177,13 +238,14 @@ final class Family {
     }
     func tick(){
         let now=ProcessInfo.processInfo.systemUptime
-        let dt=min(0.07,now-last)
+        let dt=max(0,min(0.07,now-last))
         last=now
         flock.tick(dt)
         meadow.tick(dt,pets.first{enabled($0.species)})
         if visible==0 {return}
         noticePlay(dt)
-        if mode != 3 {pets[mode].step();return}
+        let mouse=NSEvent.mouseLocation
+        if mode != 3 {pets[mode].step(now:now,mouse:mouse);return}
         if !team.isEmpty {
             switch activity {
             case .soccer: game(dt)
@@ -208,14 +270,14 @@ final class Family {
             }
             if team.isEmpty {avoidCrowding()}
         }
-        for p in pets where enabled(p.species) {p.step()}
+        for p in pets where enabled(p.species) {p.step(now:now,mouse:mouse)}
     }
     func social(_ kind:Activity,manual:Bool){
         guard canPlay(kind) else {return}
         finish()
         activity=kind
         team=kind == .tag ? Array(pets.suffix(2)):pets
-        let screen=team[0].panel.screen ?? NSScreen.main!
+        guard let screen=team[0].panel.screen ?? NSScreen.main else {finish();return}
         let area=screen.visibleFrame
         for p in team {
             if manual {
@@ -268,7 +330,7 @@ final class Family {
         if age>32 {finish();return}
         let lead=team[side>0 ? 1:0], follower=team[side>0 ? 0:1]
         let w=team.map{$0.bounds.width}.max()!
-        let area=(lead.panel.screen ?? NSScreen.main!).visibleFrame
+        guard let area=(lead.panel.screen ?? NSScreen.main)?.visibleFrame else {finish();return}
         if stage==0 {
             if gathered {stage=1;age=0}
         } else if stage==1 {
@@ -335,7 +397,7 @@ final class Family {
     }
     func game(_ dt:CGFloat){
         age+=dt
-        let area=(team[0].panel.screen ?? NSScreen.main!).visibleFrame
+        guard let area=(team[0].panel.screen ?? NSScreen.main)?.visibleFrame else {finish();return}
         let w=team.map{$0.bounds.width}.max()!
         let size=Soccer.ball
         let ready=team.allSatisfy{ abs($0.panel.frame.midX-$0.groupX!)<4 && $0.hop>=1.23 }
@@ -410,6 +472,7 @@ extension Family {
         let host:PetView?
     }
     func noticePlay(_ dt:CGFloat){
+        if team.count==3 {return}
         var sights=[Sight]()
         if flock.enabled {
             for b in flock.birds where b.motion == .flying {
@@ -424,17 +487,20 @@ extension Family {
                 sights.append(Sight(id:ObjectIdentifier(ball),point:CGPoint(x:p.ballX,y:ball.frame.midY),kind:.ball,host:p))
             }
         }
+        if sights.isEmpty && !pets.contains(where:{$0.focus != nil}) {return}
         var groups=[ObjectIdentifier:[PetView]]()
         for p in pets {
             guard enabled(p.species),p.available,p.groupX==nil,p.napTime==0,!p.dozing else {p.focus=nil;p.playX=nil;continue}
+            let frame=p.panel.frame
+            let screen=p.panel.screen?.frame
             var best:Sight?
             var score=CGFloat.infinity
             for sight in sights {
-                let dx=abs(sight.point.x-p.panel.frame.midX)
-                let dy=max(0,sight.point.y-p.panel.frame.maxY)
+                let dx=abs(sight.point.x-frame.midX)
+                let dy=max(0,sight.point.y-frame.maxY)
                 let known=p.focus==sight.id
                 let range:CGFloat=known ? 440:315
-                guard dx<range,dy<(known ? 226:155),p.panel.screen?.frame.contains(sight.point)==true else {continue}
+                guard dx<range,dy<(known ? 226:155),screen?.contains(sight.point)==true else {continue}
                 let cost=dx+dy*1.2-(known ? 188:0)-(sight.kind == .bird ? 0:95)
                 if cost<score {best=sight;score=cost}
             }
@@ -459,7 +525,7 @@ extension Family {
             for p in viewers.sorted(by:{$0.panel.frame.midX<$1.panel.frame.midX}) {
                 let dx=x-p.panel.frame.midX
                 let w=p.bounds.width
-                let area=p.panel.screen!.visibleFrame
+                guard let area=p.panel.screen?.visibleFrame else {continue}
                 let pad=w*(sight.kind == .ball ? 0.35:0.52)
                 let slots=[-pad,pad,-pad-w,pad+w,-pad-160,pad+160].map{max(area.minX+w/2,min(area.maxX-w/2,x+$0))}
                 func cost(_ target:CGFloat)->CGFloat {
