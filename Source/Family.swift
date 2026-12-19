@@ -1,0 +1,500 @@
+import Cocoa
+import SceneKit
+
+final class Family {
+    let status=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    lazy var dashboard=PetDashboard()
+    lazy var flock=Flock()
+    lazy var meadow=Meadow()
+    var pets=[PetView](), team=[PetView]()
+    var mode=3
+    private(set) var visible=7
+    func enabled(_ i:Int)->Bool {visible & (1 << i) != 0}
+    func canPlay(_ kind:Activity)->Bool { kind == .tag ? visible & 6 == 6 : visible==7 }
+    func setVisible(_ mask:Int){
+        guard mask != visible else {return}
+        if team.contains(where:{mask & (1 << $0.species)==0}) {finish()}
+        let prior=visible
+        visible=mask
+        mode=3
+        let area=NSScreen.main!.visibleFrame
+        for (i,p) in pets.enumerated(){
+            if !enabled(i) {
+                p.clearToy();p.resetAction()
+                p.meal=0;p.love=0;p.velocity=0;p.gait=0
+                p.pressed=false;p.dragging=false
+                p.panel.orderOut(nil)
+            } else if prior & (1 << i)==0 {
+                p.last=ProcessInfo.processInfo.systemUptime
+                p.applyWidth(width(i))
+                p.nextStop=p.last+Double.random(in:5...11)
+                p.nextVisit=p.last+Double.random(in:25...60)
+                p.nextMatch=p.last+Double.random(in:120...240)
+                p.hop=2;p.onDock=false
+                let center=area.midX+[0.0,-1,1][i]*min(area.width*0.25,245)
+                p.panel.setFrameOrigin(NSPoint(x:center-p.bounds.width/2,y:area.minY))
+                p.panel.orderFrontRegardless()
+            } else if p.bounds.width != width(i) {p.applyWidth(width(i))}
+        }
+        next=ProcessInfo.processInfo.systemUptime+15
+        UserDefaults.standard.set(3,forKey:"roster")
+        UserDefaults.standard.set(mask,forKey:"visiblePets")
+        dashboard.refresh()
+    }
+    var next=0.0, last=0.0, age:CGFloat=0
+    enum Activity { case soccer, tag, nap }
+    var activity=Activity.soccer
+    var upcoming=Activity.tag
+    var napLength:CGFloat=0
+    var runs=0
+    var stage=0
+    var passX:CGFloat=0,passBase:CGFloat=0
+    var ball:NSPanel?
+    var side:CGFloat=1
+    var route=[0,1,2,1,0,1,2]
+    func launch(){
+        for i in 0..<3 {
+            let p=PetView(frame:NSRect(x:0,y:0,width:100,height:100))
+            p.launch(i)
+            pets.append(p)
+        }
+        let saved=UserDefaults.standard.object(forKey:"roster") as? Int ?? 3
+        let mask=UserDefaults.standard.object(forKey:"visiblePets") as? Int
+        show((0...3).contains(saved) ? saved:3,mask:mask)
+        flock.launch()
+        RunLoop.main.add(Timer(timeInterval:1/60.0,repeats:true){[weak self] _ in self?.tick()},forMode:.common)
+    }
+    // Preserve the size ordering in group mode and remember independent solo preferences.
+    var base:CGFloat = CGFloat(UserDefaults.standard.double(forKey:"groupSize"))
+    func width(_ i:Int)->CGFloat {
+        if mode==3 {
+            return ((base>0 ? base:144)*[1,0.375,0.62][i]).rounded()
+        }
+        let solo=CGFloat(UserDefaults.standard.double(forKey:i==0 ? "size":"size-\(i)"))
+        return (52...220).contains(solo) ? solo:100
+    }
+    func resizeGroup(_ change:CGFloat){
+        base=max(120,min(220,width(0)+change))
+        UserDefaults.standard.set(Double(base),forKey:"groupSize")
+        for p in pets {p.applyWidth(width(p.species))}
+    }
+    func show(_ index:Int,mask:Int?=nil){
+        finish()
+        mode=index
+        visible=index==3 ? ((mask ?? 7) & 7) : 1<<index
+        let screen=NSScreen.main!.visibleFrame
+        last=ProcessInfo.processInfo.systemUptime
+        for (i,p) in pets.enumerated(){
+            p.clearToy()
+            p.applyWidth(width(i))
+            p.resetAction()
+            p.last=last
+            if !enabled(i) {p.panel.orderOut(nil);continue}
+            let center=screen.midX+(index==3 ? [0,-1.0,1.0][i]*min(screen.width*0.25,245) : 0)
+            p.panel.setFrameOrigin(NSPoint(x:center-p.bounds.width/2,y:screen.minY))
+            p.direction=i==1 ? -1:1
+            p.rest=last+Double(i)*0.45
+            p.nextStop=last+Double.random(in:6...11)
+            p.panel.orderFrontRegardless()
+        }
+        status.button?.target=dashboard
+        status.button?.action=#selector(PetDashboard.toggle(_:))
+        status.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
+        status.button?.title=""
+        let icon=NSImage(systemSymbolName:"pawprint.fill",accessibilityDescription:"Pip")
+        icon?.isTemplate=true
+        status.button?.image=icon
+        status.button?.toolTip=index==3 ? "Pip and friends":"Pip"
+        UserDefaults.standard.set(index,forKey:"roster")
+        UserDefaults.standard.set(visible,forKey:"visiblePets")
+        next=last+Double.random(in:10...18)
+        dashboard.refresh()
+    }
+    // Keep the kitten's panel for hit testing, but render her with Pip for depth occlusion.
+    var nest:Node?
+    func shareScene(_ enabled:Bool){
+        guard enabled != (nest != nil),pets.count==3,let kitten=pets[1].companion else {return}
+        let pip=pets[0], cat=pets[1]
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration=0
+        if enabled {
+            let scale=cat.bounds.width/pip.bounds.width
+            let anchor=joint(pip.pet.scene.rootNode,0,0,0)
+            anchor.scale=V(scale,scale,scale)
+            let x=(cat.panel.frame.midX-pip.panel.frame.minX)*pip.bounds.width/pip.panel.frame.width
+            let y=cat.panel.frame.minY-pip.panel.frame.minY+scale*pip.projectPoint(V()).y
+            let depth=pip.projectPoint(V(0,0,1.64)).z
+            anchor.position=pip.unprojectPoint(V(x,y,depth))
+            anchor.addChildNode(kitten.root)
+            nest=anchor
+        } else {
+            cat.pet.scene.rootNode.addChildNode(kitten.root)
+            nest?.removeFromParentNode()
+            nest=nil
+        }
+        SCNTransaction.commit()
+    }
+    func finish(){
+        shareScene(false)
+        ball?.orderOut(nil)
+        ball=nil
+        for (i,p) in team.enumerated(){
+            p.snuggle=0;p.wakeBeat=nil;p.dozing=false;p.nuzzle=0;p.idle=0;p.socialSpeed=nil
+            p.groupX=nil;p.strikeTime=1;p.bounce=0;p.watch=0
+            p.rest=p.last+0.65+Double(i)*0.4
+            p.nextStop=p.last+Double.random(in:6...12)
+            p.direction=activity == .nap ? (p.species==1 ? -1:1) : (i==0 ? -1:1)
+            if activity == .nap && p.species==0 {p.rest+=2.5}
+        }
+        team=[]
+        next=ProcessInfo.processInfo.systemUptime+Double.random(in:30...55)
+    }
+    func start(manual:Bool){
+        guard canPlay(.soccer) else {return}
+        finish()
+        let screen=pets[0].panel.screen ?? NSScreen.main!
+        if manual {
+            for p in pets {
+                p.resetAction();p.clearToy();p.meal=0;p.love=0
+                if p.panel.screen != screen {
+                    p.panel.setFrameOrigin(NSPoint(x:screen.visibleFrame.midX-p.bounds.width/2,y:screen.visibleFrame.minY))
+                }
+            }
+        }
+        activity = .soccer
+        for p in pets {p.playX=nil;p.focus=nil}
+        team=pets.sorted{$0.panel.frame.midX<$1.panel.frame.midX}
+        side=Bool.random() ? 1:-1
+        route=side>0 ? [0,1,2,1,0,1,2]:[2,1,0,1,2,1,0]
+        age=0;stage=0
+        let area=screen.visibleFrame
+        let width=team.map{$0.bounds.width}.max()!
+        let gap=min(1.78*width,area.width*0.30)
+        for (i,p) in team.enumerated(){
+            p.groupX=area.midX+CGFloat(i-1)*gap
+            p.watch=i==2 ? -1.08:1.08
+        }
+    }
+    func tick(){
+        let now=ProcessInfo.processInfo.systemUptime
+        let dt=min(0.07,now-last)
+        last=now
+        flock.tick(dt)
+        meadow.tick(dt,pets.first{enabled($0.species)})
+        if visible==0 {return}
+        noticePlay(dt)
+        if mode != 3 {pets[mode].step();return}
+        if !team.isEmpty {
+            switch activity {
+            case .soccer: game(dt)
+            case .tag: chase(dt)
+            case .nap: cuddle(dt)
+            }
+        } else {
+            if now>next && canPlay(.tag) {
+                if visible != 7 {upcoming = .tag}
+                if upcoming == .soccer && !pets.allSatisfy({$0.autoSoccer}) { upcoming = .tag }
+                let participants=upcoming == .tag ? Array(pets.suffix(2)):pets
+                if participants.allSatisfy({$0.playX==nil && $0.available && $0.panel.screen==participants[0].panel.screen && $0.hop>=1.23 && (upcoming == .nap || $0.asleep==0)}) {
+                    switch upcoming {
+                    case .tag: social(.tag,manual:false);upcoming = .nap
+                    case .nap: social(.nap,manual:false);upcoming = .soccer
+                    case .soccer: start(manual:false);upcoming = .tag
+                    }
+                } else if now-next>20 {
+                    upcoming = upcoming == .tag ? .nap:.tag
+                    next=now+6
+                }
+            }
+            if team.isEmpty {avoidCrowding()}
+        }
+        for p in pets where enabled(p.species) {p.step()}
+    }
+    func social(_ kind:Activity,manual:Bool){
+        guard canPlay(kind) else {return}
+        finish()
+        activity=kind
+        team=kind == .tag ? Array(pets.suffix(2)):pets
+        let screen=team[0].panel.screen ?? NSScreen.main!
+        let area=screen.visibleFrame
+        for p in team {
+            if manual {
+                p.resetAction();p.clearToy();p.meal=0;p.love=0
+                if p.panel.screen != screen {
+                    p.panel.setFrameOrigin(NSPoint(x:area.midX-p.bounds.width/2,y:area.minY))
+                }
+            }
+            p.idle=0
+            p.playX=nil;p.focus=nil
+            p.groupX=p.panel.frame.midX
+        }
+        age=0;stage=0
+        if kind == .tag {
+            team.sort{$0.panel.frame.midX<$1.panel.frame.midX}
+            let center=(team[0].panel.frame.midX+team[1].panel.frame.midX)/2
+            let gap=team.map{$0.bounds.width}.max()!*0.51
+            let x=max(area.minX+gap*2,min(area.maxX-gap*2,center))
+            side=x>area.midX ? -1:1
+            runs=Int.random(in:2...3)
+            for (i,p) in team.enumerated(){
+                p.groupX=x+(i==0 ? -gap:gap)
+                p.watch=i==0 ? 1.07:-1.07
+            }
+        } else {
+            // Choose a patch of ground where all three can rest at the same height.
+            let w=pets[0].bounds.width
+            let median=team.map{$0.panel.frame.midX}.sorted()[1]
+            let offsets:[CGFloat]=[0,-0.244*w,0.286*w]
+            let centers=stride(from:area.minX+w*0.75,through:area.maxX-w*0.75,by:12).filter{ x in
+                let heights=team.enumerated().map{ $0.element.ground(at:x+offsets[$0.offset],area) }
+                return heights.max()!-heights.min()!<2
+            }
+            let center=centers.min{abs($0-median)<abs($1-median)} ?? area.midX
+            napLength=CGFloat.random(in:22...36)
+            for (i,p) in team.enumerated(){
+                p.groupX=center+offsets[i]
+                p.watch=[0,0.74,-0.69][i]
+                p.socialSpeed=1.16
+            }
+            pets[2].panel.orderFrontRegardless()
+            pets[1].panel.orderFrontRegardless()
+        }
+    }
+    var gathered:Bool {
+        team.allSatisfy{abs($0.panel.frame.midX-$0.groupX!)<4 && abs($0.velocity)<0.08 && $0.hop>=1.23}
+    }
+    func chase(_ dt:CGFloat){
+        age+=dt
+        if age>32 {finish();return}
+        let lead=team[side>0 ? 1:0], follower=team[side>0 ? 0:1]
+        let w=team.map{$0.bounds.width}.max()!
+        let area=(lead.panel.screen ?? NSScreen.main!).visibleFrame
+        if stage==0 {
+            if gathered {stage=1;age=0}
+        } else if stage==1 {
+            lead.bounce=exp(-pow((age-0.35)/0.135,2))
+            follower.nuzzle=side*0.21*sin(.pi*min(1,age/0.74))
+            if age>0.76 {
+                let distance=min(area.width*0.42,w*CGFloat.random(in:3.0...5.4))
+                lead.groupX=max(area.minX+w*0.7,min(area.maxX-w*0.7,lead.panel.frame.midX+side*distance))
+                lead.watch = -side*1.04
+                lead.bounce=0;follower.nuzzle=0
+                stage=2;age=0
+            }
+        } else if stage==2 {
+            let gap=(lead.panel.frame.midX-follower.panel.frame.midX)*side
+            let pace=w*(1.13+0.14*sin(age*3.3))
+            lead.socialSpeed=min(1.95,pace/lead.bounds.width)*max(0.28,1-ease((gap/w-1.74)/1.58))
+            if age>0.34 {
+                follower.groupX=lead.panel.frame.midX-side*w*0.82
+                follower.socialSpeed=min(2.16,(pace+w*0.25)/follower.bounds.width)
+                follower.watch=side*1.04
+                if gathered {
+                    lead.love=0.73;follower.love=0.83
+                    runs-=1
+                    if runs==0 {stage=3} else {side *= -1;stage=1}
+                    age=0
+                }
+            }
+        } else if age>1.12 {finish()}
+    }
+    func cuddle(_ dt:CGFloat){
+        age+=dt
+        if stage==0 {
+            if age>65 {finish();return}
+            if gathered {stage=1;age=0}
+            return
+        }
+        for (i,p) in team.enumerated(){
+            let delay:CGFloat=[0.76,1.53,0][i]
+            let t=age-delay
+            p.nuzzle=(i==1 ? -1:1)*0.17*exp(-pow((t-0.62)/0.42,2))
+            // The puppy lifts off Pip first. The kitten waits for the trunk to unwrap.
+            let wake=age-napLength-[6.8,3.4,0][i]
+            p.wakeBeat=wake>=0 ? wake:nil
+            p.dozing=t>1.18 && wake<0
+            let tuck=ease((t-0.61)/1.87)*(1-ease(wake/1.35))
+            p.watch=([0,0.74,-0.69][i]+[0.045,0.34,-0.17][i]*tuck)*(1-ease(wake/1.5))
+        }
+        shareScene(age>3.4 && age<napLength+3.3)
+        // Wait for the kitten to curl up. Release her before anyone stands.
+        pets[0].snuggle=ease((age-4.3)/2.67)*(1-ease((age-napLength-1.39)/1.8))
+        pets[2].snuggle=ease((age-2.1)/2.21)*(1-ease((age-napLength+0.84)/1.13))
+        if age>napLength+10.4 {finish()}
+    }
+    func avoidCrowding(){
+        for a in pets where enabled(a.species) && a.playX==nil && a.available {
+            for b in pets where enabled(b.species) && a !== b && a.panel.screen==b.panel.screen {
+                let gap=b.panel.frame.midX-a.panel.frame.midX
+                let spacing=(a.bounds.width+b.bounds.width)*0.46
+                guard abs(gap)<spacing, gap*a.direction>0 else {continue}
+                a.direction *= -1
+                if a.last>a.rest {a.rest=a.last+0.36}
+            }
+        }
+    }
+    func game(_ dt:CGFloat){
+        age+=dt
+        let area=(team[0].panel.screen ?? NSScreen.main!).visibleFrame
+        let w=team.map{$0.bounds.width}.max()!
+        let size=Soccer.ball
+        let ready=team.allSatisfy{ abs($0.panel.frame.midX-$0.groupX!)<4 && $0.hop>=1.23 }
+        if stage==0 {
+            if age>40 {finish();return}
+            guard ready else {return}
+            let first=team[route[0]]
+            ball=first.makeBall(first.panel.frame.midX,first.panel.frame.minY)
+            passX=first.panel.frame.midX;passBase=first.panel.frame.minY
+            stage=1;age=0
+        }
+        guard let ball=ball else {return}
+        let first=team[route[0]]
+        if stage==1 {
+            let pass=min(5,Int(age/1.42))
+            let t=age-CGFloat(pass)*1.42
+            let a=team[route[pass]], b=team[route[pass+1]]
+            let sign:CGFloat=route[pass+1]>route[pass] ? 1:-1
+            let u=min(1,max(0,(t-0.53)/0.89))
+            // Turn the ball across the receiving paws before redirecting it.
+            let incoming:CGFloat=pass==0 ? 0:(route[pass-1]>route[pass] ? 1:-1)
+            let carry=incoming+(sign-incoming)*ease(t/0.5)
+            let from=a.panel.frame.midX+carry*a.contactDistance
+            let to=b.panel.frame.midX-sign*b.contactDistance
+            let x=from+(to-from)*(1-pow(1-u,1.45))
+            let y=a.panel.frame.minY*(1-u)+b.panel.frame.minY*u
+            let arc=w*0.39*sin(.pi*u)
+            passX=x;passBase=y
+            first.placeBall(ball,x,y+arc)
+            first.spinner.eulerAngles.z = -x/size*2
+            for p in team {
+                p.watch=p===a ? sign*1.08:(x>p.panel.frame.midX ? 1.08:-1.08)
+                if p===a && t>0.29 && t<0.84 {p.strike(sign,t-0.53)}
+                if p===b && t>1.18 {p.strike(-sign,t-1.42)}
+            }
+            if age>=8.52 {
+                stage=2;age=0
+                let end=side>0 ? area.maxX-w*1.12:area.minX+w*1.12
+                let gap=min(w*1.13,area.width*0.24)
+                for (i,p) in team.enumerated(){
+                    p.groupX=end-side*gap*CGFloat(side>0 ? 2-i:i)
+                    p.watch=side*1.1;p.bounce=0
+                }
+            }
+        } else if stage==2 {
+            let leader=team[route.last!]
+            let end=leader.groupX!+side*leader.contactDistance
+            let x=passX+(end-passX)*ease(age/1.65)
+            let ground=leader.ground(at:x,area)
+            passBase+=(ground-passBase)*(1-exp(-dt*9))
+            first.placeBall(ball,x,passBase+w*0.34*abs(sin(age*6))*exp(-age*1.3))
+            first.spinner.eulerAngles.z = -x/size*2
+            if (ready && age>1.65) || age>18 {
+                for p in team {p.love=1;p.watch=0}
+                stage=3;age=0
+            }
+        } else if age>1.2 {finish()}
+    }
+}
+extension PetView {
+    var available:Bool { !following && !paused && !pressed && action == .auto && toy==nil && visitor==nil && meal==0 && love==0 }
+}
+
+enum Interest:String {
+    case bird="Chasing birds", butterfly="Chasing a butterfly", ball="Playing soccer"
+}
+extension Family {
+    struct Sight {
+        let id:ObjectIdentifier
+        let point:CGPoint
+        let kind:Interest
+        let host:PetView?
+    }
+    func noticePlay(_ dt:CGFloat){
+        var sights=[Sight]()
+        if flock.enabled {
+            for b in flock.birds where b.motion == .flying {
+                sights.append(Sight(id:ObjectIdentifier(b),point:b.pos,kind:.bird,host:nil))
+            }
+        }
+        for p in pets where enabled(p.species) {
+            if let b=p.visitor,b.age<11.5 {
+                sights.append(Sight(id:ObjectIdentifier(b),point:CGPoint(x:b.panel.frame.midX,y:b.panel.frame.midY),kind:.butterfly,host:p))
+            }
+            if let ball=p.toy,p.shot<0 {
+                sights.append(Sight(id:ObjectIdentifier(ball),point:CGPoint(x:p.ballX,y:ball.frame.midY),kind:.ball,host:p))
+            }
+        }
+        var groups=[ObjectIdentifier:[PetView]]()
+        for p in pets {
+            guard enabled(p.species),p.available,p.groupX==nil,p.napTime==0,!p.dozing else {p.focus=nil;p.playX=nil;continue}
+            var best:Sight?
+            var score=CGFloat.infinity
+            for sight in sights {
+                let dx=abs(sight.point.x-p.panel.frame.midX)
+                let dy=max(0,sight.point.y-p.panel.frame.maxY)
+                let known=p.focus==sight.id
+                let range:CGFloat=known ? 440:315
+                guard dx<range,dy<(known ? 226:155),p.panel.screen?.frame.contains(sight.point)==true else {continue}
+                let cost=dx+dy*1.2-(known ? 188:0)-(sight.kind == .bird ? 0:95)
+                if cost<score {best=sight;score=cost}
+            }
+            guard let best=best else {
+                if p.focus != nil {p.rest=max(p.rest,p.last+0.38)}
+                p.focus=nil;p.playX=nil
+                continue
+            }
+            if p.focus != best.id {
+                p.nextLeap=max(p.last+0.48,min(p.nextLeap,p.last+1.2))
+                p.playX=p.panel.frame.midX
+                p.playSide=p.panel.frame.midX<best.point.x ? -1:1
+            }
+            p.focus=best.id
+            groups[best.id,default:[]].append(p)
+        }
+        for sight in sights {
+            guard let viewers=groups[sight.id] else {continue}
+            let x=sight.point.x
+            var occupied=[(CGFloat,CGFloat)]()
+            if let host=sight.host {occupied.append((host.panel.frame.midX,host.bounds.width))}
+            for p in viewers.sorted(by:{$0.panel.frame.midX<$1.panel.frame.midX}) {
+                let dx=x-p.panel.frame.midX
+                let w=p.bounds.width
+                let area=p.panel.screen!.visibleFrame
+                let pad=w*(sight.kind == .ball ? 0.35:0.52)
+                let slots=[-pad,pad,-pad-w,pad+w,-pad-160,pad+160].map{max(area.minX+w/2,min(area.maxX-w/2,x+$0))}
+                func cost(_ target:CGFloat)->CGFloat {
+                    let overlap=occupied.reduce(CGFloat(0)) {sum,item in
+                        sum+max(0,(item.1+w)*0.44-abs(target-item.0))
+                    }
+                    let sidePenalty:CGFloat=(target-x)*p.playSide<0 ? w*0.95:0
+                    return overlap*5+abs(target-x)+abs(target-(p.playX ?? x))*0.48+sidePenalty
+                }
+                let goal=slots.min{cost($0)<cost($1)}!
+                occupied.append((goal,w))
+                let previous=p.playX ?? goal
+                let follow=(goal-previous)*(1-exp(-dt*6))
+                let limit=dt*max(210,w*3.2)
+                p.playX=previous+max(-limit,min(limit,follow))
+                p.interest=sight.kind
+                p.playLook=0.33*tanh(dx/w)
+                if sight.kind != .ball && p.jumpAge>0.75 && abs(dx)<w*0.63 && p.last>p.nextLeap && p.seated<0.1 && p.hop>=1.23 {
+                    p.jumpAge=0;p.nextLeap=p.last+1.5
+                }
+                if sight.kind == .ball,let host=sight.host,host.flight>=1,host.tap>0.4,
+                   host.windup==0,p.hop>=1.23,p.seated<0.1,
+                   abs(dx)>p.contactDistance*0.65,
+                   p.yaw*dx>abs(dx)*0.65,abs(p.panel.frame.minY-host.ballBase)<12 {
+                    let side:CGFloat=dx>0 ? 1:-1
+                    let closing=side*(p.velocity*w-host.roll*host.kickSide*host.bounds.width)
+                    let gap=abs(dx)-p.contactDistance
+                    if closing>0 && gap<closing*0.24 {
+                        p.strike(side,min(0,-gap/closing))
+                        if gap<=max(1,closing*dt) {
+                            host.roll=2.65;host.tap=0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

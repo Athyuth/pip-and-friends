@@ -1,0 +1,71 @@
+# Pip & Friends · 3D desktop pets for macOS
+
+![Pip the elephant, a Maine Coon kitten, a golden retriever puppy and bluebirds on a grassy Mac desktop](docs/pip-and-friends.png)
+
+Pip & Friends is a native Mac menu bar app that gives an elephant, a kitten and a puppy a little stretch of grass along the bottom of your screen. They roam on their own, chase butterflies, share a soccer ball and curl up for naps. Bluebirds fly in and sometimes settle on a sleeping pet.
+
+**[Download Pip for Apple silicon](https://github.com/Athyuth/pip-and-friends/releases/latest/download/Pip.zip)** · [Build from source](#build-from-source) · [Report a bug](https://github.com/Athyuth/pip-and-friends/issues)
+
+## Getting started
+
+1. On an Apple silicon Mac running macOS 14 or later, download and unzip `Pip.zip`.
+2. Move `Pip.app` to Applications and open it. The release is ad hoc signed and has no Apple notarization. If macOS blocks it, you can [build locally](#build-from-source).
+3. Look for the **paw print** in the menu bar. Open it and choose **Together → Soccer** to start a game.
+
+## Meet the team
+
+![Pip reaches down with his trunk to pass a soccer ball to the kitten and puppy](docs/soccer.png)
+
+Pip sweeps the ball with his trunk. The kitten bats it with a front paw, and the puppy pushes it forward. When a butterfly floats by, any nearby pet can join the chase. Watch what happens when it lands on Pip’s trunk.
+
+At snack time, **Feed All** brings Pip sugarcane, the kitten a bowl of milk and the puppy a bowl of food. Choose **Cuddle** to watch them settle down together, then wake up one at a time.
+
+## Menu bar controls
+
+<img align="right" src="docs/menu-bar.png" width="310" alt="Pip and Friends menu bar controls for pet size, feeding, sleep, bluebird count and group activities">
+
+- **Portrait** — Show or hide that pet.
+- **Heart, fork and moon** — Pet, feed or put a friend to sleep.
+- **More (…)** — Choose activities or enable cursor following. Free roaming is the default.
+- **− / +** at the top — Resize the pets together.
+- **Bluebirds − / +** — Choose one to six birds. The power button hides the flock.
+- **Together** — Play soccer, start a chase, cuddle or feed everyone.
+- **Hide All** — Clear the desktop and bring everyone back later.
+
+You can also drag a pet to move it, right-click for its menu or Shift-click to toss a ball.
+
+<br clear="right">
+
+## Build from source
+
+Use macOS with a recent Swift compiler and the macOS SDK from Xcode or its Command Line Tools. The build targets macOS 14 and compiles for the current Mac’s architecture.
+
+```sh
+git clone https://github.com/Athyuth/pip-and-friends.git
+cd pip-and-friends
+bash Source/build.sh
+open Pip.app
+```
+
+The script creates `Pip.app` and `Pip.zip` in the project directory. All runtime assets are included. Python is only needed to regenerate them.
+
+## Inside the app
+
+| Source | What it does |
+| --- | --- |
+| [main.swift](Source/main.swift) | AppKit windows, Pip’s SceneKit rig, butterfly flight and soccer physics |
+| [Companion.swift](Source/Companion.swift) | Kitten and puppy poses, paw movement and tails |
+| [Family.swift](Source/Family.swift) | Shared chases, passes, cuddles and wake-up timing |
+| [Birds.swift](Source/Birds.swift) | Independent bird flight, perching and the animated lawn |
+| [Popover.swift](Source/Popover.swift) | Menu bar controls and live pet status |
+
+The app uses transparent panels, reads pointer position for cursor following and checks window geometry to locate the Dock. Preferences are stored locally. No account or network service is needed to play.
+
+To regenerate the characters and sneeze sound with Python 3 and NumPy installed, run these commands from the project root.
+
+```sh
+cd Source
+python3 elephant.py
+python3 characters.py
+python3 sneeze.py
+```
