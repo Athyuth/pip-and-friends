@@ -4,6 +4,22 @@ import SceneKit
 func runChecks(){
     precondition(Bundle.main.bundleIdentifier=="local.pip.motiontests")
     UserDefaults.standard.removePersistentDomain(forName:"local.pip.motiontests")
+    if CommandLine.arguments.contains("--overload") {
+        let meter=MacLoad()
+        _=meter.cpu()
+        family.launch()
+        family.show(3)
+        family.flock.set(true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) {
+            print("Mac utilization CPU",meter.cpu() as Any,"GPU",meter.gpu(ProcessInfo.processInfo.systemUptime) as Any)
+            for i in 0...3 {family.loadGuard.sample(cpu:12,gpu:91,now:Double(i))}
+            precondition(family.loadGuard.exiting && family.animationTimer==nil)
+            print("PASS automatic shutdown began")
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+6){exit(1)}
+        NSApp.run()
+        return
+    }
     family.launch()
     family.show(3)
     let pets=family.pets
@@ -56,6 +72,14 @@ func runChecks(){
     func frames(_ count:Int){
         for _ in 0..<count {advance()}
     }
+    var limit=LoadLimit()
+    for t in 0...5 {
+        check(!limit.reached(cpu:t%2==0 ? 99:85,gpu:t%2==1 ? 99:85,now:Double(t)),"ignore alternating spikes at second \(t)")
+    }
+    for t in 6...8 {_=limit.reached(cpu:95,gpu:nil,now:Double(t))}
+    check(!limit.reached(cpu:95,gpu:nil,now:20),"gap resets the overload timer")
+    for t in 21...22 {_=limit.reached(cpu:95,gpu:nil,now:Double(t))}
+    check(limit.reached(cpu:95,gpu:nil,now:23),"sustained CPU usage triggers without a GPU reading")
     check(meshCounts(Data(count:3),stride:64)==nil && meshCounts(Data(count:8),stride:40)==nil,"incomplete geometry buffers rejected")
     check(pets.map{$0.pet.joints.count} == [17,0,0],"only Pip has elephant bones")
     flock.set(false)

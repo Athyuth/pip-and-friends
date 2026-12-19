@@ -36,6 +36,12 @@ You can also drag a pet to move it, right-click for its menu or Shift-click to t
 
 <br clear="right">
 
+## Automatic exit under high load
+
+Pip checks total Mac CPU usage and available GPU utilization once a second. If either stays above 85% for three seconds, the characters dissolve into particles and Pip quits. Other apps can trigger this even when Pip is idle. Reopen Pip to bring the pets back.
+
+On Macs that do not report GPU utilization, CPU monitoring still works. The readings stay on the Mac.
+
 ## Build from source
 
 Use macOS with a recent Swift compiler and the macOS SDK from Xcode or its Command Line Tools. The build targets macOS 14 and compiles for the current Mac’s architecture.
@@ -57,6 +63,7 @@ The script creates `Pip.app` and `Pip.zip` in the project directory. All runtime
 | [Companion.swift](Source/Companion.swift) | Kitten and puppy poses, paw movement and tails |
 | [Family.swift](Source/Family.swift) | Shared chases, passes, cuddles and wake-up timing |
 | [Birds.swift](Source/Birds.swift) | Independent bird flight, perching and the animated lawn |
+| [LoadGuard.swift](Source/LoadGuard.swift) | CPU and GPU sampling, particle effect and automatic exit |
 | [Popover.swift](Source/Popover.swift) | Menu bar controls and live pet status |
 
 The app uses transparent panels, reads pointer position for cursor following and checks window geometry to locate the Dock. Preferences are stored locally. No account or network service is needed to play.
@@ -75,3 +82,5 @@ python3 sneeze.py
 Run `bash Tests/run.sh` from the repository root in a logged-in Mac desktop session. A temporary build opens the pets using separate preferences, simulates interactions and closes when the checks finish.
 
 Use `bash Tests/run.sh --all` to include a performance check. It reports the median of five 120-update batches after a warm-up, first with three birds and then without birds. These timings measure animation updates, excluding display refresh and GPU completion.
+
+Run `bash Tests/run.sh --overload` to simulate high GPU readings and watch the test app dissolve and quit. This does not generate a heavy workload.

@@ -44,14 +44,15 @@ final class DockFrames {
 
 final class Family {
     let docks=DockFrames()
+    let loadGuard=LoadGuard()
     private(set) var animationTimer:Timer?
     private var launched=false
     func updateTimer(){
         guard launched else {return}
-        if visible==0 && !flock.enabled {
+        if loadGuard.exiting || (visible==0 && !flock.enabled) {
             animationTimer?.invalidate()
             animationTimer=nil
-            meadow.panel.orderOut(nil)
+            if !loadGuard.exiting {meadow.panel.orderOut(nil)}
         } else if animationTimer==nil {
             last=ProcessInfo.processInfo.systemUptime
             let timer=Timer(timeInterval:1/60.0,repeats:true){[weak self] _ in self?.tick()}
@@ -120,6 +121,9 @@ final class Family {
         show((0...3).contains(saved) ? saved:3,mask:mask)
         flock.launch()
         launched=true
+        #if !PIP_TESTS
+        loadGuard.start()
+        #endif
         updateTimer()
     }
     // Preserve the size ordering in group mode and remember independent solo preferences.
