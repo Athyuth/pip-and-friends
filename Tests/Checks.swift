@@ -79,6 +79,9 @@ func runChecks(){
     check(pets.allSatisfy{$0.focus==ObjectIdentifier(bird)},"all three can chase the same bird")
     flock.set(false)
     let pip=pets[0]
+    let weights=pip.pet.root.childNodes.compactMap{$0.skinner?.boneWeights}.first
+    check(weights?.dataOffset==0 && weights?.dataStride==16 && weights?.componentsPerVector==4,
+          "Pip uses four packed bone weights per vertex")
     pip.toss()
     pip.pausePet(NSMenuItem())
     check(pip.paused && pip.toy==nil && pip.goalWindow==nil,"pause stops the ball and removes the net")

@@ -221,7 +221,18 @@ final class Elephant {
         let ids=SCNGeometrySource(data:bytes.subdata(in:(8+56*count)..<(8+64*count)),semantic:.boneIndices,vectorCount:count,usesFloatComponents:false,componentsPerVector:4,bytesPerComponent:2,dataOffset:0,dataStride:8)
         let mesh=Node(geometry:geometry)
         root.addChildNode(mesh)
-        let weight=source(.boneWeights,40,4)
+        // SceneKit skinning needs packed weights. Interleaved weights leave the
+        // mesh in its bind pose even while the joints and toes move.
+        var weights=Data(count:count*16)
+        weights.withUnsafeMutableBytes { dst in
+            bytes.withUnsafeBytes { src in
+                for i in 0..<count {
+                    dst.baseAddress!.advanced(by:i*16).copyMemory(
+                        from:src.baseAddress!.advanced(by:48+i*56),byteCount:16)
+                }
+            }
+        }
+        let weight=SCNGeometrySource(data:weights,semantic:.boneWeights,vectorCount:count,usesFloatComponents:true,componentsPerVector:4,bytesPerComponent:4,dataOffset:0,dataStride:16)
         mesh.skinner=SCNSkinner(baseGeometry:geometry,bones:joints,boneInverseBindTransforms:bind,boneWeights:weight,boneIndices:ids)
 
     }
