@@ -14,7 +14,7 @@ Pip & Friends is a native Mac menu bar app that gives an elephant, a kitten and 
 
 ## Meet the team
 
-![Pip reaches down with his trunk to pass a soccer ball to the kitten and puppy](docs/soccer.png)
+![Pip, the kitten and the puppy run across the grass and pass a soccer ball back and forth](docs/playing.gif)
 
 Pip sweeps the ball with his trunk. The kitten bats it with a front paw, and the puppy pushes it forward. When a butterfly floats by, any nearby pet can join the chase. Watch what happens when it lands on Pip’s trunk.
 
