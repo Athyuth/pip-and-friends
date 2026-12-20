@@ -13,20 +13,33 @@ final class Pond {
     private var previousTime:CGFloat?
     private var feeding:CGFloat=0
     private var built=false
-    private var walkBlend:CGFloat=0
+    // Lead the line from the right on the way out and the left on the way home.
+    private enum Trip {case pond, out, pause, back}
+    private var trip=Trip.pond
+    private var wait:CGFloat=4
+    private var distance:CGFloat=0
+    private var speed:CGFloat=0
+    private var destination:CGFloat=0
+    private var requested=false
+    private var exploring:CGFloat=0
+    var positions:[CGFloat] {ducks.map {root.position.x+$0.root.position.x*root.scale.x}}
     private var ripples=[Node]()
     var status:String {
         if !enabled {return "Hidden"}
         if feeding>0 {return "Nibbling peas"}
-        return walking ? "Waddling":"Swimming"
+        switch trip {
+        case .pond:return "Swimming"
+        case .out:return "Waddling"
+        case .pause:return "Exploring"
+        case .back:return "Returning to pond"
+        }
     }
 
     init(){
         let hidden=defaults.object(forKey:"visiblePets") as? Int == 0 && defaults.bool(forKey:"birdsOff")
         enabled=defaults.object(forKey:"pondEnabled") as? Bool ?? !hidden
         count=max(1,min(limit,defaults.object(forKey:"duckCount") as? Int ?? 3))
-        walking=defaults.bool(forKey:"ducksWalk")
-        walkBlend=walking ? 1:0
+        if defaults.bool(forKey:"ducksWalk") {walk(true)}
         root.isHidden = !enabled
     }
 
@@ -45,7 +58,12 @@ final class Pond {
     }
     func walk(_ on:Bool){
         walking=on
-        defaults.set(on,forKey:"ducksWalk")
+        requested=on
+        defaults.removeObject(forKey:"ducksWalk")
+        destination=0
+        speed=0
+        trip=on ? .out:(distance>0 ? .back:.pond)
+        wait=on ? 0:22
         feeding=0
     }
     func feed(){if enabled {feeding=5.4}}
@@ -109,26 +127,64 @@ final class Pond {
         let y=overDock ? dock.maxY-frame.minY:ground
         root.position=V(113*scale,y+17*scale,16)
         root.scale=V(scale,scale,scale)
-        walkBlend+=max(-dt/2.1,min(dt/2.1,(walking ? 1:0)-walkBlend))
         feeding=max(0,feeding-dt)
         for (i,r) in ripples.enumerated(){
             r.scale.x=5+4*sin(time*2.3+CGFloat(i)*1.6)
         }
-        let room=max(0,available/scale-230)
-        let walkLength=min(215,room)
+        let end=max(0,(frame.width-18)/scale-113)
+        let maxTravel=max(0,end-CGFloat(count-1)*19)
+        let travelTime=feeding>0 ? CGFloat(0):dt
+        wait=max(0,wait-travelTime)
+        if trip == .pond && wait==0 && maxTravel>120 {
+            trip = .out
+            walking=true
+        }
+        if trip == .out && destination==0 {
+            destination=maxTravel*(requested ? 0.96:CGFloat.random(in:0.70...0.94))
+        }
+        destination=min(destination,maxTravel)
+        distance=min(distance,maxTravel)
+        if trip == .pause && wait==0 {trip = .back}
+        let goal:CGFloat=trip == .out ? destination:(trip == .back ? 0:distance)
+        let dx=goal-distance
+        let pace:CGFloat=trip == .back ? 104:86
+        let desired=dx.sign == .minus ? -min(pace,sqrt(320*abs(dx))):min(pace,sqrt(320*abs(dx)))
+        speed+=max(-180*dt,min(180*dt,(feeding>0 ? 0:desired)-speed))
+        distance+=max(-abs(dx),min(abs(dx),speed*dt))
+        if abs(distance-goal)<0.25 {
+            distance=goal
+            speed=0
+            if trip == .out {
+                trip = .pause
+                wait=CGFloat.random(in:1.7...3.8)
+            } else if trip == .back {
+                trip = .pond
+                walking=false
+                destination=0
+                wait=requested ? 22:CGFloat.random(in:9...19)
+                requested=false
+            }
+        }
+        exploring+=((trip == .pause ? 1:0)-exploring)*(1-exp(-dt*4))
         for (i,d) in ducks.enumerated(){
             let j=CGFloat(i)
-            let target=(j-CGFloat(count-1)*0.5)*min(45,143/CGFloat(count))
-            let swim=target+(count>3 ? 5:14)*sin(time*1.37+j*0.9)
-            let u=ease(walkBlend)
-            let span=min(38,walkLength/CGFloat(count))
-            let spread=(j-CGFloat(count-1)*0.5)*span
-            let range=max(0,(walkLength-span*CGFloat(count))/2)
-            let trail=span>27 ? 115+walkLength/2+range*sin(time*1.55)+spread:target
-            let x=swim+(trail-swim)*u
+            let slot=j-CGFloat(count-1)*0.5
+            let swim=slot*min(45,143/CGFloat(count))+(count>3 ? 5:13)*sin(time*1.37+j*0.9)
+            let drift=exploring*6*sin(time*2+j*1.2)
+            let trail=distance+38*slot+3*sin(distance/33+j)+drift
+            let x=min(end,max(-85,swim+(trail-swim)*ease(distance/105)))
+            let shore=ease((x-72)/40)
             let water=4+3.1*sin(time*1.9+j*2.1)
-            let land:CGFloat=span>27 ? -8:-7
-            d.update(x:x,y:water+(land-water)*u,time:time+0.57*j,dt:dt,walk:u,food:feeding)
+            var land:CGFloat = -9
+            if !dock.isNull {
+                // Follow the same raised section of grass as the other pets.
+                let worldX=frame.minX+root.position.x+scale*x
+                let inside=min(worldX-dock.minX+padding,dock.maxX+padding-worldX)
+                let blend=ease((inside+22)/44)
+                let stepHeight=dock.maxY-frame.minY
+                land+=(stepHeight*blend-y)/scale+sin(.pi*blend)*14
+            }
+            d.update(x:x,y:water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding)
         }
     }
 }
@@ -139,6 +195,7 @@ private final class Duckling {
     private let pea=Node()
     private var initialized=false
     private var yaw:CGFloat=0
+    private var cycle:CGFloat=0
 
     init(){
         root.addChildNode(body)
@@ -168,11 +225,14 @@ private final class Duckling {
         if !initialized {root.position=V(x,y,28);initialized=true}
         let delta=x-root.position.x
         let step=max(-dt*144,min(dt*144,delta))
-        root.position=V(root.position.x+step,y,28)
+        let height=root.position.y+max(-dt*410,min(dt*410,y-root.position.y))
+        root.position=V(root.position.x+step,height,28)
         let heading=1.02*tanh(delta*1.6)+0.11*sin(time*2)
         yaw+=(heading-yaw)*(1-exp(-dt*6))
         root.eulerAngles.y=yaw
-        let stride=sin(time*12)
+        cycle+=abs(step)*CGFloat.pi/16
+        let gait=walk*ease(abs(step)/max(0.001,dt*35))
+        let stride=sin(cycle)*gait
         let dip=food>0 ? ease(food/0.5)*ease((5.4-food)/0.45)*pow(max(0,sin(time*5)),2):0
         body.position.y=sin(time*3.5)*0.8+abs(stride)*walk*1.5
         body.eulerAngles.z=0.11*stride*walk
@@ -182,7 +242,7 @@ private final class Duckling {
             f.isHidden=walk<0.2
             let phase=i==0 ? stride:-stride
             f.position.y = -5+max(0,phase)*2.1
-            f.position.z=2+phase*3
+            f.position.z=2+cos(cycle)*gait*(i==0 ? 4:-4)
         }
         pea.position=V(0,-1,15)
         pea.isHidden=food<=0 || dip>0.76

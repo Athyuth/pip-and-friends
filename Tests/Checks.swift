@@ -107,6 +107,35 @@ func runChecks(){
     check(pond.count==1,"duck count lower limit")
     pond.walk(false)
     pond.resize(3)
+    let field=CGRect(x:0,y:0,width:1280,height:240)
+    let dock=CGRect(x:410,y:0,width:460,height:72)
+    var clockTime=family.meadow.time
+    func walkFrames(_ frames:Int) {
+        for _ in 0..<frames {
+            clockTime+=0.05
+            pond.update(time:clockTime,frame:field,dock:dock,ground:0,padding:22)
+        }
+    }
+    walkFrames(180)
+    check(pond.positions.allSatisfy{$0<226},"swim command brings the flock back")
+    for _ in 0..<520 {
+        walkFrames(1)
+        if pond.positions.allSatisfy({$0>320}) {break}
+    }
+    check(pond.positions.allSatisfy{$0>320},"automatic walk leaves the pond")
+    var farthest:CGFloat=0
+    for _ in 0..<600 {
+        walkFrames(1)
+        farthest=max(farthest,pond.positions.max()!)
+        if !pond.walking {break}
+    }
+    check(farthest>880 && !pond.walking && pond.positions.allSatisfy{$0<226},"ducklings cross the Dock and return to the pond")
+    pond.walk(true)
+    walkFrames(170)
+    check(pond.positions.allSatisfy{$0>640},"manual walk crosses the middle of the screen")
+    pond.walk(false)
+    walkFrames(200)
+    check(pond.positions.allSatisfy{$0<226},"manual recall during a walk")
     pond.set(false)
     check(family.animationTimer==nil && !family.meadow.panel.isVisible,"hide all suspends animation")
     flock.set(true)

@@ -29,7 +29,7 @@ At snack time, **Feed All** brings Pip sugarcane, the kitten a bowl of milk and 
 - **More (…)** — Choose activities or enable cursor following. Free roaming is the default.
 - **− / +** at the top — Resize the pets together.
 - **Bluebirds − / +** — Choose one to six birds. The power button hides the flock.
-- **Ducklings − / +** — Choose one to five ducklings. Use the waves to swim, the walking figure to waddle, the leaf to feed peas, and power to hide the pond.
+- **Ducklings − / +** — Choose one to five ducklings. They wander across the grass on their own and return for a swim. Use the walking figure to start a trip, the waves to call them back, the leaf to feed peas, and power to hide the pond.
 - **Together** — Play soccer, start a chase, cuddle or feed everyone.
 - **Hide All** — Clear the desktop and bring everyone back later.
 

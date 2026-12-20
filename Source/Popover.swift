@@ -205,8 +205,8 @@ final class PetDashboard:NSViewController {
         button(102,"plus","Add a duckling",.secondaryLabelColor,185,120)
         pondLabel=text("",78,103,134,11.5,.regular)
         pondLabel.textColor = .secondaryLabelColor
-        button(103,"water.waves","Swim in the pond",.systemTeal,216,109)
-        button(104,"figure.walk","Waddle along the bank",.systemIndigo,249,109)
+        button(103,"water.waves","Return to the pond for a swim",.systemTeal,216,109)
+        button(104,"figure.walk","Go for a walk across the grass",.systemIndigo,249,109)
         button(105,"leaf.fill","Feed peas",.systemGreen,282,109)
         button(106,"power","Toggle ducklings and pond",.secondaryLabelColor,315,109)
         divider(89,18)
