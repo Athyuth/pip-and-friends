@@ -833,6 +833,7 @@ final class PetView:SCNView {
     var toy:NSPanel?
     var spinner=Node()
     var flight:CGFloat=0, launchX:CGFloat=0
+    private var runUp:CGFloat?
     var goalWindow:NSPanel?
     var kickSide:CGFloat=1, ballX:CGFloat=0, roll:CGFloat=0, tap:CGFloat=1
     var shot:CGFloat = -1, shotFrom:CGFloat=0, ballBase:CGFloat=0
@@ -943,8 +944,11 @@ final class PetView:SCNView {
         love=0
         guard let area=(panel.screen ?? NSScreen.main)?.visibleFrame else {return}
         launchX=panel.frame.midX
-        let sign:CGFloat=launchX>area.midX ? -1 : 1
-        kickSide=sign
+        kickSide=family.meadow.pond.enabled || launchX<=area.midX ? 1:-1
+        // Near the right post, toss the ball back onto the field for a run-up.
+        let finish=area.maxX-108-contactDistance
+        let start=max(area.midX,finish-bounds.width*1.45)
+        runUp=kickSide>0 && launchX>start ? start:nil
         nextLeap=last+1.1
         ballX=launchX
         ballBase=ground(at:launchX,area)
@@ -1045,6 +1049,20 @@ final class PetView:SCNView {
         let goalOrigin=NSPoint(x:kickSide>0 ? edge-Soccer.goal.width : edge,y:base)
         if goalWindow?.frame.origin != goalOrigin {goalWindow?.setFrameOrigin(goalOrigin)}
         var height:CGFloat=0
+        if let start=runUp {
+            flight=min(1,flight+dt/0.78)
+            let target=start+contactDistance
+            ballX=launchX+(target-launchX)*flight*(2-flight)
+            height=(1-flight)*(0.34+1.68*flight)
+            ballBase+=(ground(at:ballX,area)-ballBase)*(1-exp(-dt*11))
+            spinner.eulerAngles.z=(launchX-ballX)/radius
+            placeBall(window,ballX,ballBase+w*height)
+            if flight>=1 && abs(runner-start)<3 {
+                runUp=nil
+                launchX=ballX
+            }
+            return start
+        }
         if shot<0 && remaining<3 && flight>=1 && dt>0 {
             windup+=dt
             strike(kickSide,windup-0.23)

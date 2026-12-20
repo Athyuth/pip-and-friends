@@ -184,7 +184,11 @@ func runChecks(){
     let weights=pip.pet.root.childNodes.compactMap{$0.skinner?.boneWeights}.first
     check(weights?.dataOffset==0 && weights?.dataStride==16 && weights?.componentsPerVector==4,
           "Pip uses four packed bone weights per vertex")
+    pip.panel.setFrameOrigin(CGPoint(x:area.maxX-pip.bounds.width,y:area.minY))
     pip.toss()
+    check(pip.kickSide<0,"hidden pond permits a left goal")
+    pond.set(true)
+    check(pip.kickSide>0 && pip.goalWindow?.frame.maxX==area.maxX,"showing the pond clears an existing left goal")
     pip.pausePet(NSMenuItem())
     check(pip.paused && pip.toy==nil && pip.goalWindow==nil,"pause stops the ball and removes the net")
     pip.pausePet(NSMenuItem())
@@ -202,7 +206,9 @@ func runChecks(){
     }
     for p in pets {
         family.show(p.species)
+        p.panel.setFrameOrigin(CGPoint(x:area.maxX-p.bounds.width,y:area.minY))
         p.toss()
+        check(p.kickSide>0 && p.goalWindow?.frame.maxX==area.maxX,"right goal for pet \(p.species) near the post")
         var hit=false
         for _ in 0..<2400 {
             advance()
@@ -213,6 +219,7 @@ func runChecks(){
     }
     family.show(3)
     family.start(manual:true)
+    check(family.side>0,"group soccer aims away from the pond")
     var passed=false
     for _ in 0..<2700 {
         advance()
@@ -220,6 +227,7 @@ func runChecks(){
         if family.team.isEmpty {break}
     }
     check(passed && family.team.isEmpty && family.ball==nil,"shared soccer completes")
+    pond.set(false)
     family.social(.tag,manual:true)
     var ran=false
     for _ in 0..<3600 {

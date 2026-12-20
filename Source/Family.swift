@@ -265,7 +265,7 @@ final class Family {
         activity = .soccer
         for p in pets {p.playX=nil;p.focus=nil}
         team=pets.sorted{$0.panel.frame.midX<$1.panel.frame.midX}
-        side=Bool.random() ? 1:-1
+        side=meadow.pond.enabled || Bool.random() ? 1:-1
         route=side>0 ? [0,1,2,1,0,1,2]:[2,1,0,1,2,1,0]
         age=0;stage=0
         let area=screen.visibleFrame

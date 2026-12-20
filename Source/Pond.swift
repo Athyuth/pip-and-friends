@@ -214,6 +214,9 @@ final class Pond {
         defaults.set(on,forKey:"pondEnabled")
         root.isHidden = !on
         previousTime=nil
+        if on {
+            for p in family.pets where p.goalWindow != nil && p.kickSide<0 {p.toss()}
+        }
         if !on {finishEscort();feeding=0;releaseBuddy();if nesting {walk(false)}}
         family.updateTimer()
     }
