@@ -239,13 +239,23 @@ func runChecks(){
     frames(60)
     let elapsed=pets[1].companion!.t-oldPhase
     check((0.93...1.12).contains(elapsed),"reduced sleeping updates preserve breathing speed")
+    pond.set(true)
+    frames(1200)
+    check(pond.sleepers==3 && pond.nesting,"ducklings sleep beside a resting Pip")
+    pond.walk(false)
+    frames(60)
+    check(!pond.nesting && pond.sleepers==0,"Swim wakes the ducklings without waking Pip")
     family.social(.nap,manual:true)
-    family.napLength=10
-    var nested=false
+    family.napLength=20
+    var nested=false,joined=false
     for _ in 0..<3600 {
         advance()
-        if family.nest != nil {nested=true}
+        if family.nest != nil {
+            nested=true
+            if pond.sleepers==3 {joined=true}
+        }
         if family.team.isEmpty {break}
     }
+    check(joined && !pond.nesting && pond.sleepers==0,"ducklings join and leave the group nap")
     check(nested && family.nest==nil && family.team.isEmpty && pets[1].companion?.root.parent === pets[1].pet.scene.rootNode,"cuddle and wake restore the kitten")
 }

@@ -834,6 +834,7 @@ final class PetView:SCNView {
     }
     var companion:Companion?
     var duckGoal:CGFloat?
+    var duckLean:CGFloat=0
     var playX:CGFloat?
     var playSide:CGFloat=1,lookYaw:CGFloat=0,lookPitch:CGFloat=0,trunkLift:CGFloat=0
     var pursuing=false
@@ -1429,6 +1430,14 @@ final class PetView:SCNView {
                 ear.eulerAngles.z += (i==0 ? -1 : 1)*0.18*tiltHead
             }
 
+        }
+        if species==0 {
+            let tuck:CGFloat=family.meadow.pond.nesting && family.meadow.pond.enabled ? asleep:0
+            duckLean+=(tuck-duckLean)*(1-exp(-poseTime*4))
+            pet.root.eulerAngles.y+=(-1.055-yaw)*duckLean
+            pet.head.eulerAngles.y+=0.33*duckLean
+            pet.head.position.z+=0.38*duckLean
+            pet.body.position.z-=0.18*duckLean
         }
         if species==0 {pet.bendNose();pet.wakePose(reach,yawn)}
         if snuggle>0 && species==0 {pet.embrace(snuggle)}

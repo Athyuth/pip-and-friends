@@ -99,11 +99,15 @@ final class Pond {
         return max(106+half,behind)
     }
 
+    private var declinedNap=false
+    private(set) var nesting=false
+    var sleepers:Int {ducks.filter{$0.sleep>=1}.count}
     var positions:[CGFloat] {ducks.map {root.position.x+$0.root.position.x*root.scale.x}}
     private var ripples=[Node]()
     var status:String {
         if !enabled {return "Hidden"}
         if feeding>0 {return "Nibbling peas"}
+        if nesting {return sleepers==count ? "Asleep with Pip":"Joining Pip"}
         if let p=buddy {return ["Following Pip","Kitten tag","Puppy tag"][p.species]}
         switch trip {
         case .pond:return "Swimming"
@@ -126,7 +130,7 @@ final class Pond {
         defaults.set(on,forKey:"pondEnabled")
         root.isHidden = !on
         previousTime=nil
-        if !on {feeding=0;releaseBuddy()}
+        if !on {feeding=0;releaseBuddy();if nesting {walk(false)}}
         family.updateTimer()
     }
     func resize(_ n:Int){
@@ -135,6 +139,7 @@ final class Pond {
         if built {syncDucks()}
     }
     func walk(_ on:Bool){
+        if nesting {declinedNap=true;nesting=false}
         releaseBuddy()
         walking=on
         requested=on
@@ -145,7 +150,12 @@ final class Pond {
         wait=on ? 0:22
         feeding=0
     }
-    func feed(){if enabled {releaseBuddy();feeding=5.4}}
+    func feed(){
+        guard enabled else {return}
+        if nesting {walk(false)}
+        releaseBuddy()
+        feeding=5.4
+    }
 
     private func syncDucks(){
         while ducks.count>count {ducks.removeLast().root.removeFromParentNode()}
@@ -226,10 +236,26 @@ final class Pond {
         if trip == .pause && wait==0 {trip = .back}
         cooldown=max(0,cooldown-dt)
         hopTime+=dt
-        let social=trip == .out && feeding==0 ? play(friends,frame,dt):nil
+        let pip=friends.first {$0.species==0 && $0.asleep>0.87 && !$0.pressed && $0.wakeBeat==nil && $0.hop>=1.23}
+        if pip==nil {declinedNap=false}
+        let origin=frame.minX+root.position.x
+        var nestX:CGFloat?
+        if let p=pip,!declinedNap,feeding==0 {
+            if !nesting {
+                releaseBuddy()
+                nesting=true
+                walking=true
+                trip = .out
+            }
+            nestX=(p.panel.frame.midX-origin)/scale
+        } else if nesting {
+            nesting=false
+            walk(false)
+        }
+        let social=nestX.map{max(0,$0)} ?? (trip == .out && feeding==0 ? play(friends,frame,dt):nil)
         let goal=min(maxTravel,social ?? (trip == .out ? destination:(trip == .back ? 0:distance)))
         let dx=goal-distance
-        let pace:CGFloat=social != nil ? (game == .scatter ? 82:122):trip == .back ? 104:86
+        let pace:CGFloat=nesting ? 130:social != nil ? (game == .scatter ? 82:122):trip == .back ? 104:86
         let desired=dx.sign == .minus ? -min(pace,sqrt(320*abs(dx))):min(pace,sqrt(320*abs(dx)))
         speed+=max(-180*dt,min(180*dt,(feeding>0 ? 0:desired)-speed))
         distance+=max(-abs(dx),min(abs(dx),speed*dt))
@@ -254,7 +280,28 @@ final class Pond {
             let swim=slot*min(45,143/CGFloat(count))+(count>3 ? 5:13)*sin(time*1.37+j*0.9)
             let drift=exploring*6*sin(time*2+j*1.2)
             let trail=distance+38*slot+3*sin(distance/33+j)+drift
-            let x=min(end,max(-85,swim+(trail-swim)*ease(distance/105)))
+            var x=min(end,max(-85,swim+(trail-swim)*ease(distance/105)))
+            var perch:CGFloat?
+            var face:CGFloat=0
+            if let center=nestX,let p=pip {
+                // Keep the flock in order, even when Pip naps against a screen edge.
+                let w=p.bounds.width/scale
+                let middle=count/2
+                let side:CGFloat=i<middle ? -1:1
+                let room:CGFloat=p.groupX==nil ? 0.34:0.46
+                let offset=i==middle ? 0.226*w:side*(room*w+7+CGFloat(abs(i-middle)-1)*23)
+                let target=max(-96+j*22,min(end-CGFloat(count-1-i)*22,center+offset))
+                let gather=ease(1-abs(distance-goal)/115)
+                x+=(target-x)*gather
+                if gather>=1 {
+                    face = -side
+                    if i==middle {
+                        let floor=(p.panel.frame.minY-frame.minY-root.position.y)/scale
+                        perch=floor+w*0.36+4+(p.pet.body.position.y-0.62)*w*0.2
+                    }
+                }
+            }
+            x=d.advance(to:x,dt:dt)
             let shore=ease((x-72)/40)
             let water=4+3.1*sin(time*1.9+j*2.1)
             var land:CGFloat = -9
@@ -267,7 +314,7 @@ final class Pond {
                 land+=(stepHeight*blend-y)/scale+sin(.pi*blend)*14
             }
             let jump=sin(.pi*min(1,max(0,(hopTime-0.065*(CGFloat(count-1)-j))/0.36)))
-            d.update(x:x,y:jump*9+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding)
+            d.update(x:x,y:jump*9+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding,face:face,perch:perch)
         }
     }
 }
@@ -275,6 +322,11 @@ final class Pond {
 private final class Duckling {
     let root=Node(),body=Node(),neck=Node()
     private var feet=[Node]()
+    private var eyes=[Node]()
+    private(set) var sleep:CGFloat=0
+    private var lift:CGFloat=0
+    private var rise:CGFloat=0
+    private var arrived=false
     private let pea=Node()
     private var initialized=false
     private var yaw:CGFloat=0
@@ -292,8 +344,10 @@ private final class Duckling {
         ball(face,0,-2,7.2,4.6,1.8,4,0xff8520)
         for side:CGFloat in [-1,1] {
             ball(torso,side*7,1,-1,2.1,4.3,6.5,0xffdf5c)
-            ball(face,side*4.3,0.4,5.75,1.56,1.95,1.24,0x362530)
-            ball(face,side*4.3-0.25,1.04,6.91,0.52,0.52,0.37,0xffffff)
+            let eye=joint(neck,side*4.3,0.4,5.75)
+            ball(eye,0,0,0,1.56,1.95,1.24,0x362530)
+            ball(eye,-0.25,0.64,1.16,0.52,0.52,0.37,0xffffff)
+            eyes.append(eye)
             ball(face,side*5.3,-2,4.86,1.7,0.92,0.8,0xff9d67)
             feet.append(ball(root,side*3,-5,2,2.8,1.3,4.1,0xff8318))
         }
@@ -304,13 +358,27 @@ private final class Duckling {
         pea.isHidden=true
     }
 
-    func update(x:CGFloat,y:CGFloat,time:CGFloat,dt:CGFloat,walk:CGFloat,food:CGFloat){
+    func advance(to target:CGFloat,dt:CGFloat)->CGFloat {
+        let delta=target-root.position.x
+        arrived=abs(delta)<1
+        if !initialized {return target}
+        return root.position.x+max(-dt*144,min(dt*144,delta))
+    }
+
+    func update(x:CGFloat,y:CGFloat,time:CGFloat,dt:CGFloat,walk:CGFloat,food:CGFloat,face:CGFloat,perch:CGFloat?){
         if !initialized {root.position=V(x,y,28);initialized=true}
-        let delta=x-root.position.x
-        let step=max(-dt*144,min(dt*144,delta))
-        let height=root.position.y+max(-dt*410,min(dt*410,y-root.position.y))
-        root.position=V(root.position.x+step,height,28)
-        let heading=1.02*tanh(delta*1.6)+0.11*sin(time*2)
+        let step=x-root.position.x
+        let climbing=perch != nil && arrived
+        lift=min(1,max(0,lift+dt*(climbing ? 1.8:-2.3)))
+        if let top=perch,climbing {rise=top-y}
+        let up=ease(lift)
+        let height=y+rise*up+sin(.pi*up)*18
+        root.position=V(x,root.position.y+max(-dt*510,min(dt*510,height-root.position.y)),28)
+        let settled=face != 0 && arrived && (perch==nil || lift==1)
+        sleep=min(1,max(0,sleep+dt*(settled ? 0.84:-3.2)))
+        let curl=ease(sleep)
+        for eye in eyes {eye.scale.y=1-0.9*ease((sleep-0.3)/0.55)}
+        let heading=settled ? face*0.78:1.02*tanh(step*1.6)+0.11*sin(time*2)
         yaw+=(heading-yaw)*(1-exp(-dt*6))
         root.eulerAngles.y=yaw
         cycle+=abs(step)*CGFloat.pi/14
@@ -325,8 +393,13 @@ private final class Duckling {
         neck.eulerAngles.y = -body.eulerAngles.y
         neck.position=V(0,9.3-7*dip,4.5+2*dip-0.95*sin(2*cycle)*gait)
         neck.eulerAngles.x=0.09*sin(time*4)+0.87*dip
+        body.position.y-=1.7*curl
+        body.eulerAngles.z+=0.11*curl
+        neck.position.y-=3.6*curl
+        neck.eulerAngles.x+=0.38*curl
+        neck.eulerAngles.y-=0.32*curl
         for (i,f) in feet.enumerated(){
-            f.isHidden=walk<0.2
+            f.isHidden=walk<0.2 || curl>0.3 || lift>0.2
             let phase=i==0 ? stride:-stride
             f.position.y = -5+max(0,phase)*3.1
             f.eulerAngles.x=0.44*max(0,phase)*cos(cycle)*(i==0 ? 1:-1)
