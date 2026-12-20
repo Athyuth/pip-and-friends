@@ -2,7 +2,7 @@
 
 ![Pip the elephant, a Maine Coon kitten, a golden retriever puppy and bluebirds on a grassy Mac desktop](docs/pip-and-friends.png)
 
-Pip & Friends is a native Mac menu bar app that gives an elephant, a kitten and a puppy a little stretch of grass along the bottom of your screen. They roam on their own, chase butterflies, share a soccer ball and curl up for naps. Bluebirds fly in and sometimes settle on a sleeping pet.
+Pip & Friends is a native Mac menu bar app that gives an elephant, a kitten and a puppy a little stretch of grass along the bottom of your screen. They roam on their own, chase butterflies, share a soccer ball and curl up for naps. Bluebirds fly in and sometimes settle on a sleeping pet. Three ducklings swim in a little pond at the left edge of the grass.
 
 **[Download Pip for Apple silicon](https://github.com/Athyuth/pip-and-friends/releases/latest/download/Pip.zip)** · [Build from source](#build-from-source) · [Report a bug](https://github.com/Athyuth/pip-and-friends/issues)
 
@@ -29,12 +29,15 @@ At snack time, **Feed All** brings Pip sugarcane, the kitten a bowl of milk and 
 - **More (…)** — Choose activities or enable cursor following. Free roaming is the default.
 - **− / +** at the top — Resize the pets together.
 - **Bluebirds − / +** — Choose one to six birds. The power button hides the flock.
+- **Ducklings − / +** — Choose one to five ducklings. Use the waves to swim, the walking figure to waddle, the leaf to feed peas, and power to hide the pond.
 - **Together** — Play soccer, start a chase, cuddle or feed everyone.
 - **Hide All** — Clear the desktop and bring everyone back later.
 
 You can also drag a pet to move it, right-click for its menu or Shift-click to toss a ball.
 
 <br clear="right">
+
+![Three ducklings in the pond at the left end of the grass](docs/pond.png)
 
 ## Automatic exit under high load
 
@@ -63,6 +66,7 @@ The script creates `Pip.app` and `Pip.zip` in the project directory. All runtime
 | [Companion.swift](Source/Companion.swift) | Kitten and puppy poses, paw movement and tails |
 | [Family.swift](Source/Family.swift) | Shared chases, passes, cuddles and wake-up timing |
 | [Birds.swift](Source/Birds.swift) | Independent bird flight, perching and the animated lawn |
+| [Pond.swift](Source/Pond.swift) | Pond, swimming, waddling and feeding |
 | [LoadGuard.swift](Source/LoadGuard.swift) | CPU and GPU sampling, particle effect and automatic exit |
 | [Popover.swift](Source/Popover.swift) | Menu bar controls and live pet status |
 
@@ -81,6 +85,6 @@ python3 sneeze.py
 
 Run `bash Tests/run.sh` from the repository root in a logged-in Mac desktop session. A temporary build opens the pets using separate preferences, simulates interactions and closes when the checks finish.
 
-Use `bash Tests/run.sh --all` to include a performance check. It reports the median of five 120-update batches after a warm-up, first with three birds and then without birds. These timings measure animation updates, excluding display refresh and GPU completion.
+Use `bash Tests/run.sh --all` to include a performance check. It reports the median of five 120-update batches after a warm-up, first with three birds and then without birds. Both runs include the three ducklings. These timings measure animation updates, excluding display refresh and GPU completion.
 
 Run `bash Tests/run.sh --overload` to simulate high GPU readings and watch the test app dissolve and quit. This does not generate a heavy workload.

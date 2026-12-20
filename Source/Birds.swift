@@ -137,6 +137,8 @@ final class Finch:SCNView {
     }
     func fly(_ goal:CGPoint,_ dt:CGFloat,_ t:CGFloat,_ landing:CGFloat){
         // Critically damped pursuit with bounded speed during long cross-screen dives.
+        if landing==1 && abs(goal.x-pos.x)<0.03 && abs(goal.y-pos.y)<0.03 &&
+            abs(velocity.x)+abs(velocity.y)<0.08 && abs(turn)<0.003 {return}
         let rate:CGFloat=7+6*landing
         let decay=exp(-rate*dt)
         let dx=goal.x-pos.x,dy=goal.y-pos.y
@@ -255,8 +257,8 @@ final class Flock {
             }
         }
     }
-    func tick(_ dt:CGFloat){
-        guard enabled,let r=NSScreen.main?.visibleFrame else {return}
+    func tick(_ dt:CGFloat,area:NSRect?,groundPet:PetView?){
+        guard enabled,let r=area else {return}
         time+=dt
         let sleepers=family.pets.filter {
             $0.asleep>0.97 && family.enabled($0.species) && $0.panel.isVisible && $0.panel.screen==NSScreen.main &&
@@ -312,6 +314,12 @@ final class Flock {
             // Each bird has its own horizontal range, rhythm and drifting altitude.
             let j=CGFloat(i)
             let t=time*b.tempo+b.phase
+            if b.motion == .resting && b.sleeper==nil {
+                let slot=slots[i]
+                let perch=CGPoint(x:origin.x+slot*0.75,y:origin.y+Twig.height(slot)*74/98+13)
+                b.fly(perch,dt,t,1)
+                continue
+            }
             let latitude:CGFloat=[0.33,0.62,0.49][i%3]
             let speed:CGFloat=[0.33,0.49,0.65][i%3]
             let path=t*speed+0.61*sin(0.34*t+j)
@@ -323,7 +331,7 @@ final class Flock {
                 let enter=ease(age/2.15)*ease((8-age)/2.05)
                 let sweep=center+min(285,r.width*0.24)*sin(age*0.79+j*2.1)
                 x+=(sweep-x)*enter
-                let floor=family.pets[0].ground(at:x,r)
+                let floor=groundPet?.ground(at:x,r) ?? r.minY
                 y+=(floor+119+33*sin(t*2.34)-y)*enter
             }
             let slot=slots[i]
@@ -359,6 +367,7 @@ final class Flock {
 
 // Ground decorations share the pets' screen coordinates and never receive clicks.
 final class Meadow {
+    let pond=Pond()
     let panel=floating(1,1)
     let view=SCNView(frame:.zero)
     let world=SCNScene()
@@ -367,6 +376,7 @@ final class Meadow {
     var surface=CGRect.null
     private var groundWidth:CGFloat=0
     init(){
+        world.rootNode.addChildNode(pond.root)
         panel.level=NSWindow.Level(rawValue:NSWindow.Level.floating.rawValue-1)
         panel.contentView=view
         view.scene=world
@@ -436,8 +446,8 @@ final class Meadow {
             }
         }
     }
-    func tick(_ dt:CGFloat,_ pet:PetView?){
-        guard let pet=pet,let area=pet.panel.screen?.visibleFrame else {
+    func tick(_ dt:CGFloat,_ pet:PetView,area frameArea:NSRect?){
+        guard let area=frameArea else {
             if panel.isVisible {panel.orderOut(nil)}
             return
         }
@@ -467,6 +477,7 @@ final class Meadow {
             }
         }
         if !panel.isVisible {panel.orderFrontRegardless()}
+        pond.update(time:time,frame:frame,dock:dock,ground:0,padding:pet.bounds.width*0.26)
         for n in tufts {
             let x=n.position.x
             n.eulerAngles.z = -0.055+0.092*sin(x*0.012-time*1.8)+0.042*sin(x*0.033-time*3.1)

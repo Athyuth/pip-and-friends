@@ -1,0 +1,190 @@
+import Cocoa
+import SceneKit
+
+// All ducks and water live in the existing click-through meadow scene.
+final class Pond {
+    let root=Node()
+    let limit=5
+    private let defaults=UserDefaults.standard
+    private(set) var count=3
+    private(set) var enabled=true
+    private(set) var walking=false
+    private var ducks=[Duckling]()
+    private var previousTime:CGFloat?
+    private var feeding:CGFloat=0
+    private var built=false
+    private var walkBlend:CGFloat=0
+    private var ripples=[Node]()
+    var status:String {
+        if !enabled {return "Hidden"}
+        if feeding>0 {return "Nibbling peas"}
+        return walking ? "Waddling":"Swimming"
+    }
+
+    init(){
+        let hidden=defaults.object(forKey:"visiblePets") as? Int == 0 && defaults.bool(forKey:"birdsOff")
+        enabled=defaults.object(forKey:"pondEnabled") as? Bool ?? !hidden
+        count=max(1,min(limit,defaults.object(forKey:"duckCount") as? Int ?? 3))
+        walking=defaults.bool(forKey:"ducksWalk")
+        walkBlend=walking ? 1:0
+        root.isHidden = !enabled
+    }
+
+    func set(_ on:Bool){
+        enabled=on
+        defaults.set(on,forKey:"pondEnabled")
+        root.isHidden = !on
+        previousTime=nil
+        if !on {feeding=0}
+        family.updateTimer()
+    }
+    func resize(_ n:Int){
+        count=max(1,min(n,limit))
+        defaults.set(count,forKey:"duckCount")
+        if built {syncDucks()}
+    }
+    func walk(_ on:Bool){
+        walking=on
+        defaults.set(on,forKey:"ducksWalk")
+        feeding=0
+    }
+    func feed(){if enabled {feeding=5.4}}
+
+    private func syncDucks(){
+        while ducks.count>count {ducks.removeLast().root.removeFromParentNode()}
+        while ducks.count<count {
+            let d=Duckling()
+            root.addChildNode(d.root)
+            ducks.append(d)
+        }
+    }
+    private func build(){
+        built=true
+        let bank=Node()
+        // A low oval basin with a mossy lip, pebbles, reeds and water lilies.
+        ball(bank,0,0,0,105,17,2,0x53904f)
+        ball(bank,0,1,2,100,15,2,0xb2d477)
+        ball(bank,0,2,4,96,13.5,1.5,0x2a9db0)
+        ball(bank,0,0,5,91,10,1.4,0x57c9d5)
+        for s:CGFloat in [-1,1] {
+            for i in 0..<3 {
+                let j=CGFloat(i)
+                let base=s*(82+j*6)
+                let angle=s*(0.2-j*0.26)
+                let h:CGFloat=[17,24,14][i]
+                ball(bank,base-sin(angle)*h/2,7+cos(angle)*h/2,4,0.85,h/2,0.8,0x457a39).eulerAngles.z=angle
+                ball(bank,base-sin(angle)*h,7+cos(angle)*h,4,2,5,1.7,0xa96534).eulerAngles.z=angle
+                ball(bank,s*(89+j*5),-4+j*2,7,6-j,4-j*0.6,3, i==1 ? 0xb29779:0xd9bf93)
+            }
+        }
+        for x:CGFloat in [-68,57] {
+            ball(bank,x,-6,7,10,3.1,1.1,0x398857)
+            for i in -2...2 {
+                let a=CGFloat(i)*0.55
+                let petal=ball(bank,x+sin(a)*3,-5+cos(a)*2,9,1.9,3.7,1.1,i%2==0 ? 0xff96b5:0xffdeed)
+                petal.eulerAngles.z = -a
+            }
+            ball(bank,x,-4,10,2,1.4,1,0xffcf49)
+        }
+        root.addChildNode(bank.flattenedClone())
+        for i in 0..<5 {
+            let r=ball(root,CGFloat(i-2)*32,-3-5*sin(CGFloat(i)*2.2),8,8,0.78,0.55,0xcbf9fb)
+            ripples.append(r)
+        }
+        syncDucks()
+    }
+
+    func update(time:CGFloat,frame:CGRect,dock:CGRect,ground:CGFloat,padding:CGFloat){
+        guard enabled else {return}
+        if !built {build()}
+        let dt=min(0.1,max(0,time-(previousTime ?? time)))
+        previousTime=time
+        // Anchor to the left edge. If the Dock starts inside the pond, use
+        // its top edge for the entire basin instead of cutting through it.
+        let bankWidth:CGFloat=226
+        let edge=dock.isNull ? frame.width:dock.minX-frame.minX-padding
+        let overDock = !dock.isNull && edge<bankWidth
+        let available=overDock ? dock.maxX-frame.minX:min(frame.width,edge)
+        let scale=min(1,max(0.35,available/bankWidth))
+        let y=overDock ? dock.maxY-frame.minY:ground
+        root.position=V(113*scale,y+17*scale,16)
+        root.scale=V(scale,scale,scale)
+        walkBlend+=max(-dt/2.1,min(dt/2.1,(walking ? 1:0)-walkBlend))
+        feeding=max(0,feeding-dt)
+        for (i,r) in ripples.enumerated(){
+            r.scale.x=5+4*sin(time*2.3+CGFloat(i)*1.6)
+        }
+        let room=max(0,available/scale-230)
+        let walkLength=min(215,room)
+        for (i,d) in ducks.enumerated(){
+            let j=CGFloat(i)
+            let target=(j-CGFloat(count-1)*0.5)*min(45,143/CGFloat(count))
+            let swim=target+(count>3 ? 5:14)*sin(time*1.37+j*0.9)
+            let u=ease(walkBlend)
+            let span=min(38,walkLength/CGFloat(count))
+            let spread=(j-CGFloat(count-1)*0.5)*span
+            let range=max(0,(walkLength-span*CGFloat(count))/2)
+            let trail=span>27 ? 115+walkLength/2+range*sin(time*1.55)+spread:target
+            let x=swim+(trail-swim)*u
+            let water=4+3.1*sin(time*1.9+j*2.1)
+            let land:CGFloat=span>27 ? -8:-7
+            d.update(x:x,y:water+(land-water)*u,time:time+0.57*j,dt:dt,walk:u,food:feeding)
+        }
+    }
+}
+
+private final class Duckling {
+    let root=Node(),body=Node(),neck=Node()
+    private var feet=[Node]()
+    private let pea=Node()
+    private var initialized=false
+    private var yaw:CGFloat=0
+
+    init(){
+        root.addChildNode(body)
+        body.addChildNode(neck)
+        let torso=Node(),face=Node()
+        ball(torso,0,1,0,8.1,6.8,10,0xffc638)
+        ball(torso,0,0,4,7.3,5.3,7,0xffe792)
+        ball(torso,0,4,-8,4,3.2,6,0xffcf44).eulerAngles.x=0.48
+        ball(face,0,0,0,7.7,7.4,7.5,0xffdd54)
+        ball(face,0,7,-1,1.9,3.1,1.6,0xffd444).eulerAngles.x = -0.82
+        ball(face,0,-2,7.2,4.6,1.8,4,0xff8520)
+        for side:CGFloat in [-1,1] {
+            ball(torso,side*7,1,-1,2.1,4.3,6.5,0xffdf5c)
+            ball(face,side*4.3,0.4,5.75,1.56,1.95,1.24,0x362530)
+            ball(face,side*4.3-0.25,1.04,6.91,0.52,0.52,0.37,0xffffff)
+            ball(face,side*5.3,-2,4.86,1.7,0.92,0.8,0xff9d67)
+            feet.append(ball(root,side*3,-5,2,2.8,1.3,4.1,0xff8318))
+        }
+        body.addChildNode(torso.flattenedClone())
+        neck.addChildNode(face.flattenedClone())
+        root.addChildNode(pea)
+        ball(pea,0,0,0,2.3,2.3,2.3,0x79cb39)
+        pea.isHidden=true
+    }
+
+    func update(x:CGFloat,y:CGFloat,time:CGFloat,dt:CGFloat,walk:CGFloat,food:CGFloat){
+        if !initialized {root.position=V(x,y,28);initialized=true}
+        let delta=x-root.position.x
+        let step=max(-dt*144,min(dt*144,delta))
+        root.position=V(root.position.x+step,y,28)
+        let heading=1.02*tanh(delta*1.6)+0.11*sin(time*2)
+        yaw+=(heading-yaw)*(1-exp(-dt*6))
+        root.eulerAngles.y=yaw
+        let stride=sin(time*12)
+        let dip=food>0 ? ease(food/0.5)*ease((5.4-food)/0.45)*pow(max(0,sin(time*5)),2):0
+        body.position.y=sin(time*3.5)*0.8+abs(stride)*walk*1.5
+        body.eulerAngles.z=0.11*stride*walk
+        neck.position=V(0,9.3-7*dip,4.5+2*dip)
+        neck.eulerAngles.x=0.09*sin(time*4)+0.87*dip
+        for (i,f) in feet.enumerated(){
+            f.isHidden=walk<0.2
+            let phase=i==0 ? stride:-stride
+            f.position.y = -5+max(0,phase)*2.1
+            f.position.z=2+phase*3
+        }
+        pea.position=V(0,-1,15)
+        pea.isHidden=food<=0 || dip>0.76
+    }
+}

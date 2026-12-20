@@ -72,34 +72,48 @@ struct LoadLimit {
 }
 
 final class LoadGuard {
-    private let meter=MacLoad()
     private var limit=LoadLimit()
-    private var timer:Timer?
+    private var timer:DispatchSourceTimer?
     private var overlays=[NSPanel]()
     private(set) var exiting=false
 
     func start(){
-        _=meter.cpu()
-        let clock=Timer(timeInterval:1,repeats:true){[weak self] _ in
-            guard let self=self else {return}
-            let now=ProcessInfo.processInfo.systemUptime
-            self.sample(cpu:self.meter.cpu(),gpu:self.meter.gpu(now),now:now)
+        guard timer==nil,!exiting else {return}
+        // Serial sampling keeps hardware reads off the animation thread.
+        // Wall time detects sleep gaps even when system uptime stops advancing.
+        let queue=DispatchQueue(label:"Pip.load",qos:.utility)
+        let source=DispatchSource.makeTimerSource(queue:queue)
+        let meter=MacLoad()
+        source.schedule(deadline:.now(),repeating:.seconds(1),leeway:.milliseconds(30))
+        source.setEventHandler { [weak self] in
+            let stamp=Date.timeIntervalSinceReferenceDate
+            let cpu=meter.cpu()
+            let gpu=meter.gpu(ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.async { [weak self] in
+                let delay=Date.timeIntervalSinceReferenceDate-stamp
+                guard delay>=0 && delay<1 else {return}
+                self?.sample(cpu:cpu,gpu:gpu,now:stamp)
+            }
         }
-        clock.fireDate=Date(timeIntervalSinceNow:1)
-        clock.tolerance=0.05
-        timer=clock
-        RunLoop.main.add(clock,forMode:.common)
+        timer=source
+        source.resume()
     }
+
+    deinit {timer?.cancel()}
 
     func sample(cpu:Double?,gpu:Double?,now:TimeInterval){
         guard !exiting,limit.reached(cpu:cpu,gpu:gpu,now:now) else {return}
         exiting=true
-        timer?.invalidate()
+        timer?.cancel()
+        timer=nil
         family.updateTimer()
         family.dashboard.popover.performClose(nil)
         family.status.button?.isEnabled=false
         let panels=family.pets.compactMap{$0.panel}+family.flock.birds.map{$0.panel}
-        let windows=NSApp.windows.filter{$0.isVisible && $0 is NSPanel}
+        // Do not fade unrelated system or settings panels.
+        let props=family.pets.flatMap { [$0.toy,$0.goalWindow,$0.visitor?.panel] }
+        let extras=[family.ball,family.flock.branch,family.meadow.panel]
+        let windows=(panels+(props+extras).compactMap{$0}).filter{$0.isVisible}
         // Stop all simulation first. Only snapshot our own small character views.
         for panel in panels where panel.isVisible {
             if let view=panel.contentView as? SCNView,let overlay=scatter(view,at:panel) {
@@ -133,7 +147,7 @@ final class LoadGuard {
         let container=NSView(frame:NSRect(origin:.zero,size:overlay.frame.size))
         container.wantsLayer=true
         overlay.contentView=container
-        let n=min(16,max(6,Int(r.width/8)))
+        let n=min(12,max(5,Int(r.width/10)))
         let step=1/CGFloat(n)
         let dx=r.minX-overlay.frame.minX,dy=r.minY-overlay.frame.minY
         CATransaction.begin()

@@ -757,6 +757,7 @@ final class PetView:SCNView {
     var last=ProcessInfo.processInfo.systemUptime, rest:Double=0, nextStop:Double=0
     enum Action: Int { case auto, sit, walk, run, sleep }
     var action=Action.auto
+    private var skippedPoseTime:CGFloat=0
     var idle:CGFloat=0, seated:CGFloat=0, asleep:CGFloat=0, sprint:CGFloat=0, duration:CGFloat=0
     var velocity:CGFloat=0, turnRate:CGFloat=0, remainderX:CGFloat=0
     var gait:CGFloat=0, glance:CGFloat=0, tilt:CGFloat=0
@@ -974,7 +975,8 @@ final class PetView:SCNView {
         return window
     }
     func placeBall(_ window:NSPanel,_ x:CGFloat,_ y:CGFloat){
-        window.setFrameOrigin(NSPoint(x:x-window.frame.width/2,y:y))
+        let origin=NSPoint(x:(x-window.frame.width/2).rounded(),y:y.rounded())
+        if window.frame.origin != origin {window.setFrameOrigin(origin)}
         // Compensate for AppKit rounding the panel to whole pixels.
         let unit:CGFloat=2*2.55*tan(.pi/6)/window.frame.width
         spinner.position=V((x-window.frame.midX)*unit,(y-window.frame.minY)*unit,0)
@@ -1137,6 +1139,7 @@ final class PetView:SCNView {
     }
     func applyWidth(_ w:CGFloat){
         guard bounds.width != w else {return}
+        remainderX=0
         let mid=panel.frame.midX
         panel.setContentSize(NSSize(width:w,height:w))
         panel.setFrameOrigin(NSPoint(x:mid-w/2,y:panel.frame.minY))
@@ -1169,12 +1172,10 @@ final class PetView:SCNView {
         pressed=false
     }
     override func rightMouseDown(with event:NSEvent){ menu=makeMenu(status:false);NSMenu.popUpContextMenu(menu!,with:event,for:self) }
-    func step(now:Double=ProcessInfo.processInfo.systemUptime,mouse:NSPoint=NSEvent.mouseLocation){
+    func step(now:Double,mouse:NSPoint,screen:NSScreen,area r:NSRect){
         let dt=CGFloat(max(0,min(now-last,0.07)))
         last=now
         strikeTime+=dt
-        guard let screen=panel.screen ?? NSScreen.main else {return}
-        let r=screen.visibleFrame
         dock=family.docks.frame(on:screen,now:now)
         var p=panel.frame.origin
         let w=bounds.width
@@ -1309,6 +1310,15 @@ final class PetView:SCNView {
             if panel.ignoresMouseEvents != outside {panel.ignoresMouseEvents=outside}
         }
 
+        // Keep input and wake decisions responsive, but update settled breathing
+        // at 20 Hz. Preserve the time skipped by the kitten and puppy rigs.
+        let poseTime=dt+skippedPoseTime
+        if nap && asleep>=1 && !pressed && hop>=1.23 && abs(turnRate)<0.01 &&
+           (snuggle==0 || snuggle==1) && poseTime<0.047 {
+            skippedPoseTime=poseTime
+            return
+        }
+        skippedPoseTime=0
         SCNTransaction.begin()
         SCNTransaction.animationDuration=0
         // Offset the camera for sub-point travel between integral window origins.
@@ -1424,7 +1434,7 @@ final class PetView:SCNView {
             other.pillow=snuggle
             other.reach=reach;other.yawn=yawn
             let jump=max(0,pet.root.position.y-(0.039+0.045*sprint)*(0.5-0.5*cos(2*phase))*run-0.18*asleep)
-            other.pose(dt,yaw,abs(velocity),seated,asleep,napTime<0.08 ? meal:0,jump,pet.head.eulerAngles)
+            other.pose(poseTime,yaw,abs(velocity),seated,asleep,napTime<0.08 ? meal:0,jump,pet.head.eulerAngles)
         }
         poseStrike()
         if let b=visitor {

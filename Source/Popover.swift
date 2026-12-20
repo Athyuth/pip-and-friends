@@ -72,10 +72,12 @@ final class PetDashboard:NSViewController {
     private var labels=[NSTextField]()
     private var buttons=[[PetButton]]()
     private var faces=[NSButton]()
+    private var duckCount:NSTextField!
+    private var pondLabel:NSTextField!
     private var birdCount:NSTextField!
     private var birdLabel:NSTextField!
     private let all=NSButton()
-    private let area=NSRect(x:0,y:0,width:362,height:410)
+    private let area=NSRect(x:0,y:0,width:362,height:476)
 
     @objc func toggle(_ sender:NSStatusBarButton){
         if NSApp.currentEvent?.type == .rightMouseUp {
@@ -187,6 +189,26 @@ final class PetDashboard:NSViewController {
         button(85,"sparkles","Play with pets",.systemOrange,249,109)
         button(86,"moon.fill","Rest on branch",.systemIndigo,282,109)
         button(87,"power","Toggle birds",.secondaryLabelColor,315,109)
+        // Keep the group controls at the bottom and reserve one pet row.
+        for v in view.subviews {v.frame.origin.y+=66}
+        divider(155,78)
+        let duck=button(100,"water.waves","Show or hide the pond",.systemTeal,16,97)
+        duck.frame.size=NSSize(width:52,height:52)
+        duck.image=nil
+        duck.imagePosition = .noImage
+        duck.title="🐥"
+        duck.font=NSFont.systemFont(ofSize:26)
+        _=text("Ducklings",78,125,68,13,.semibold)
+        button(101,"minus","Remove a duckling",.secondaryLabelColor,143,120)
+        duckCount=text("",171,125,14,13,.medium)
+        duckCount.alignment = .center
+        button(102,"plus","Add a duckling",.secondaryLabelColor,185,120)
+        pondLabel=text("",78,103,134,11.5,.regular)
+        pondLabel.textColor = .secondaryLabelColor
+        button(103,"water.waves","Swim in the pond",.systemTeal,216,109)
+        button(104,"figure.walk","Waddle along the bank",.systemIndigo,249,109)
+        button(105,"leaf.fill","Feed peas",.systemGreen,282,109)
+        button(106,"power","Toggle ducklings and pond",.secondaryLabelColor,315,109)
         divider(89,18)
         text("Together",18,62,190,12,.medium).textColor = .secondaryLabelColor
         button(90,"soccerball","Pass the ball together",.systemBlue,17,17,"Soccer")
@@ -207,9 +229,21 @@ final class PetDashboard:NSViewController {
             b.isEnabled=b.tag==83 || (family.flock.enabled && (b.tag != 85 || family.visible != 0))
             b.alphaValue=family.flock.enabled ? 1:0.42
         }
-        all.title=family.visible==0 && !family.flock.enabled ? "Show All":"Hide All"
+        let pond=family.meadow.pond
+        if duckCount.integerValue != pond.count {duckCount.integerValue=pond.count}
+        if pondLabel.stringValue != pond.status {pondLabel.stringValue=pond.status}
+        for case let b as NSButton in view.subviews where (100...106).contains(b.tag) {
+            switch b.tag {
+            case 100: b.alphaValue=pond.enabled ? 1:0.42
+            case 101: b.isEnabled=pond.count>1
+            case 102: b.isEnabled=pond.count<pond.limit
+            case 103...105: b.isEnabled=pond.enabled
+            default: break
+            }
+        }
+        all.title=family.allHidden ? "Show All":"Hide All"
         for case let b as NSButton in view.subviews where (90...93).contains(b.tag) {
-            b.isEnabled=b.tag==93 ? family.visible != 0 : family.canPlay(b.tag==91 ? .tag:.soccer)
+            b.isEnabled=b.tag==93 ? (family.visible != 0 || pond.enabled) : family.canPlay(b.tag==91 ? .tag:.soccer)
             b.alphaValue=b.isEnabled ? 1:0.46
         }
         for (i,p) in family.pets.enumerated(){
@@ -230,8 +264,14 @@ final class PetDashboard:NSViewController {
     }
     @objc private func tapped(_ sender:NSButton){
         let tag=sender.tag
-        if tag==98 {
-            let on=family.visible==0 && !family.flock.enabled
+        let pond=family.meadow.pond
+        if tag==100 || tag==106 {pond.set(!pond.enabled)}
+        else if tag==101 || tag==102 {pond.resize(pond.count+(tag==101 ? -1:1))}
+        else if tag==103 || tag==104 {pond.walk(tag==104)}
+        else if tag==105 {pond.feed()}
+        else if tag==98 {
+            let on=family.allHidden
+            pond.set(on)
             family.setVisible(on ? 7:0);family.flock.set(on)
         } else if tag==83 || tag==87 {family.flock.set(!family.flock.enabled)}
         else if (84...86).contains(tag) {family.flock.command(tag-84)}
@@ -242,6 +282,7 @@ final class PetDashboard:NSViewController {
             fullMenu().popUp(positioning:nil,at:NSPoint(x:0,y:0),in:sender)
         } else if tag>=90 {
             if tag==93 {
+                pond.feed()
                 for pet in family.pets where family.enabled(pet.species) {pet.feed()}
             } else if tag==90 {family.start(manual:true)}
             else {family.social(tag==91 ? .tag:.nap,manual:true)}

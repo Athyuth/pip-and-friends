@@ -10,6 +10,7 @@ func runChecks(){
         family.launch()
         family.show(3)
         family.flock.set(true)
+        family.loadGuard.start()
         DispatchQueue.main.asyncAfter(deadline:.now()+1) {
             print("Mac utilization CPU",meter.cpu() as Any,"GPU",meter.gpu(ProcessInfo.processInfo.systemUptime) as Any)
             for i in 0...3 {family.loadGuard.sample(cpu:12,gpu:91,now:Double(i))}
@@ -81,9 +82,32 @@ func runChecks(){
     for t in 21...22 {_=limit.reached(cpu:95,gpu:nil,now:Double(t))}
     check(limit.reached(cpu:95,gpu:nil,now:23),"sustained CPU usage triggers without a GPU reading")
     check(meshCounts(Data(count:3),stride:64)==nil && meshCounts(Data(count:8),stride:40)==nil,"incomplete geometry buffers rejected")
+    family.setDisplaysAsleep(true)
+    check(family.animationTimer==nil,"display sleep suspends animation")
+    family.setDisplaysAsleep(false)
+    check(family.animationTimer?.isValid==true,"display wake restores timer")
+    var gpu=LoadLimit()
+    for i in 0...2 {_=gpu.reached(cpu:nil,gpu:99,now:Double(i))}
+    check(!gpu.reached(cpu:nil,gpu:nil,now:3),"missing GPU sample cancels a pending shutdown")
+    for i in 4...6 {_=gpu.reached(cpu:nil,gpu:99,now:Double(i))}
+    check(gpu.reached(cpu:nil,gpu:99,now:7),"sustained GPU load triggers without CPU samples")
     check(pets.map{$0.pet.joints.count} == [17,0,0],"only Pip has elephant bones")
     flock.set(false)
     family.setVisible(0)
+    let pond=family.meadow.pond
+    frames(12)
+    check(pond.enabled && pond.count==3 && family.meadow.panel.isVisible,"pond can run on its own")
+    pond.resize(6)
+    pond.walk(true)
+    frames(155)
+    check(pond.count==5 && pond.walking && pond.root.position.x<125,"five ducklings stay near left bank")
+    pond.feed()
+    check(pond.status=="Nibbling peas","duck feeding")
+    pond.resize(0)
+    check(pond.count==1,"duck count lower limit")
+    pond.walk(false)
+    pond.resize(3)
+    pond.set(false)
     check(family.animationTimer==nil && !family.meadow.panel.isVisible,"hide all suspends animation")
     flock.set(true)
     check(family.animationTimer?.isValid==true,"birds alone restart animation")
@@ -102,6 +126,8 @@ func runChecks(){
     family.noticePlay(interval)
     check(pets.allSatisfy{$0.focus==ObjectIdentifier(bird)},"all three can chase the same bird")
     flock.set(false)
+    family.noticePlay(interval)
+    check(pets.allSatisfy{$0.focus==nil && $0.playX==nil && !$0.pursuing},"hide flock releases every chase target")
     let pip=pets[0]
     let weights=pip.pet.root.childNodes.compactMap{$0.skinner?.boneWeights}.first
     check(weights?.dataOffset==0 && weights?.dataStride==16 && weights?.componentsPerVector==4,
@@ -150,6 +176,17 @@ func runChecks(){
         if family.team.isEmpty {break}
     }
     check(ran && family.stage==3 && family.team.isEmpty,"chase completes without timing out")
+    for p in pets {
+        let sleep=NSMenuItem()
+        sleep.tag=PetView.Action.sleep.rawValue
+        p.performAction(sleep)
+    }
+    frames(320)
+    check(pets.allSatisfy{$0.asleep>=1},"all pets settle to sleep")
+    let oldPhase=pets[1].companion!.t
+    frames(60)
+    let elapsed=pets[1].companion!.t-oldPhase
+    check((0.93...1.12).contains(elapsed),"reduced sleeping updates preserve breathing speed")
     family.social(.nap,manual:true)
     family.napLength=10
     var nested=false
