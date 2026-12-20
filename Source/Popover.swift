@@ -79,7 +79,7 @@ final class PetDashboard:NSViewController {
     private var birdLabel:NSTextField!
     private let all=NSButton()
     private let loginSwitch=NSSwitch()
-    private let area=NSRect(x:0,y:0,width:362,height:524)
+    private let area=NSRect(x:0,y:0,width:362,height:510)
 
     private func refreshLogin(){
         let status=SMAppService.mainApp.status
@@ -250,12 +250,12 @@ final class PetDashboard:NSViewController {
         button(91,"wind","Cat and dog chase",.systemTeal,100,17,"Chase")
         button(92,"moon.stars.fill","Cuddle up and sleep",.systemIndigo,183,17,"Cuddle")
         button(93,"fork.knife","Feed all visible pets",.systemOrange,266,17,"Feed All")
-        for v in view.subviews {v.frame.origin.y+=48}
-        divider(49,18)
-        _=text("Launch at Login",18,16,250,13,.medium)
-        loginSwitch.controlSize = .small
+        for v in view.subviews {v.frame.origin.y+=34}
+        divider(35,18)
+        text("Launch at Login",18,10,250,11,.regular).textColor = .secondaryLabelColor
+        loginSwitch.controlSize = .mini
         loginSwitch.sizeToFit()
-        loginSwitch.frame.origin=NSPoint(x:344-loginSwitch.frame.width,y:round(25-loginSwitch.frame.height/2))
+        loginSwitch.frame.origin=NSPoint(x:344-loginSwitch.frame.width,y:round(18-loginSwitch.frame.height/2))
         loginSwitch.setAccessibilityLabel("Launch at Login")
         loginSwitch.target=self
         loginSwitch.action=#selector(changeLogin(_:))
