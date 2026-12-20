@@ -1,4 +1,5 @@
 import Cocoa
+import ServiceManagement
 
 private final class PetButton:NSButton {
     var tint=NSColor.secondaryLabelColor
@@ -77,7 +78,40 @@ final class PetDashboard:NSViewController {
     private var birdCount:NSTextField!
     private var birdLabel:NSTextField!
     private let all=NSButton()
-    private let area=NSRect(x:0,y:0,width:362,height:476)
+    private let loginSwitch=NSSwitch()
+    private let area=NSRect(x:0,y:0,width:362,height:524)
+
+    private func refreshLogin(){
+        let status=SMAppService.mainApp.status
+        loginSwitch.state=status == .enabled ? .on:.off
+        loginSwitch.toolTip=status == .requiresApproval ? "Approve Pip in Login Items":"Open Pip when you log in to this Mac"
+    }
+
+    @objc private func changeLogin(_ sender:NSSwitch){
+        let service=SMAppService.mainApp
+        let enable=sender.state == .on
+        defer {refreshLogin()}
+        do {
+            if enable {
+                if service.status == .notRegistered {try service.register()}
+            } else {
+                try service.unregister()
+            }
+            if enable && service.status != .enabled {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        } catch {
+            popover.performClose(nil)
+            let alert=NSAlert()
+            alert.messageText="Couldn’t change Launch at Login"
+            alert.informativeText=error.localizedDescription
+            alert.addButton(withTitle:"Open Login Items")
+            alert.addButton(withTitle:"Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        }
+    }
 
     @objc func toggle(_ sender:NSStatusBarButton){
         if NSApp.currentEvent?.type == .rightMouseUp {
@@ -97,6 +131,7 @@ final class PetDashboard:NSViewController {
     }
     override func viewWillAppear(){
         super.viewWillAppear()
+        refreshLogin()
         refresh()
         timer?.invalidate()
         timer=Timer.scheduledTimer(withTimeInterval:0.2,repeats:true){[weak self] _ in self?.refresh()}
@@ -215,6 +250,16 @@ final class PetDashboard:NSViewController {
         button(91,"wind","Cat and dog chase",.systemTeal,100,17,"Chase")
         button(92,"moon.stars.fill","Cuddle up and sleep",.systemIndigo,183,17,"Cuddle")
         button(93,"fork.knife","Feed all visible pets",.systemOrange,266,17,"Feed All")
+        for v in view.subviews {v.frame.origin.y+=48}
+        divider(49,18)
+        _=text("Launch at Login",18,16,250,13,.medium)
+        loginSwitch.controlSize = .small
+        loginSwitch.sizeToFit()
+        loginSwitch.frame.origin=NSPoint(x:344-loginSwitch.frame.width,y:round(25-loginSwitch.frame.height/2))
+        loginSwitch.setAccessibilityLabel("Launch at Login")
+        loginSwitch.target=self
+        loginSwitch.action=#selector(changeLogin(_:))
+        view.addSubview(loginSwitch)
     }
     func refresh(){
         guard labels.count==3 else {return}

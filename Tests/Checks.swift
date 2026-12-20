@@ -1,4 +1,5 @@
 import Cocoa
+import ServiceManagement
 import SceneKit
 
 func runChecks(){
@@ -23,6 +24,12 @@ func runChecks(){
     }
     family.launch()
     family.show(3)
+    let dashboard=family.dashboard
+    let switches=dashboard.view.subviews.compactMap{$0 as? NSSwitch}
+    dashboard.viewWillAppear()
+    precondition(switches.count==1 && switches[0].action != nil && dashboard.view.bounds.contains(switches[0].frame))
+    precondition((switches[0].state == .on) == (SMAppService.mainApp.status == .enabled))
+    dashboard.viewDidDisappear()
     let pets=family.pets
     let flock=family.flock
     let clock=ProcessInfo.processInfo
