@@ -261,6 +261,21 @@ final class Elephant {
             joints[i].position.z=[0.81,1.335,1.83][i-8]+lift*u*0.18
         }
     }
+    func sprayPose(_ age:CGFloat){
+        let blend=ease(age/0.58)*(1-ease((age-3.65)/0.9))
+        let lift=ease((age-0.76)/0.54)
+        head.eulerAngles.x+=blend*(0.29-0.48*lift)
+        let wave=sin(age*6)*lift
+        let targets=[V(0,1.77+0.38*lift,0.95),V(0,0.89+0.86*lift,1.34),
+                     V(0,0.18+1.95*lift+0.12*wave,1.91)]
+        for i in 0..<3 {
+            let bone=joints[8+i]
+            let a=bone.position
+            let b=head.convertPosition(targets[i],from:root)
+            bone.position=V(a.x+(b.x-a.x)*blend,a.y+(b.y-a.y)*blend,a.z+(b.z-a.z)*blend)
+            bone.eulerAngles.x+=blend*(0.3-lift*CGFloat(i)*0.58)
+        }
+    }
     func sweepBall(_ side:CGFloat,_ weight:CGFloat,_ lift:CGFloat,_ follow:CGFloat){
         head.eulerAngles.x+=0.17*weight
         head.eulerAngles.y+=0.18*side*weight
@@ -835,6 +850,7 @@ final class PetView:SCNView {
     var companion:Companion?
     var duckGoal:CGFloat?
     var duckLean:CGFloat=0
+    var shower:CGFloat?
     var playX:CGFloat?
     var playSide:CGFloat=1,lookYaw:CGFloat=0,lookPitch:CGFloat=0,trunkLift:CGFloat=0
     var pursuing=false
@@ -1283,7 +1299,7 @@ final class PetView:SCNView {
         let watching = !running && !nap && napTime==0 && wakeTime==0 && meal==0 &&
             groupX==nil && !playing && !chasing && hop>=1.23 && !pressed
         let idleYaw:CGFloat=chasing ? kickSide*1.15:(watching ? yaw:0.24*asleep)
-        let target:CGFloat=groupX != nil && !running ? watch : hop<1.23 ? yaw : shot>=0 ? kickSide*1.15*(1-ease((shot-0.51)/0.37)) : turning ? 0.85*yaw : (running ? 1.18*direction : idleYaw)
+        let target:CGFloat=shower != nil ? -1.32:groupX != nil && !running ? watch : hop<1.23 ? yaw : shot>=0 ? kickSide*1.15*(1-ease((shot-0.51)/0.37)) : turning ? 0.85*yaw : (running ? 1.18*direction : idleYaw)
         let face=visitor.map{ease(($0.age-6.6)/1.3)*(1-ease(($0.age-11.6)/1.15))} ?? 0
         let puzzled=visitor.map{ease(($0.age-11.35)/1.2)*(1-ease(($0.age-15.45)/0.60))} ?? 0
         let error=yaw-((target+(direction*0.82-target)*face)*(1-puzzled))
@@ -1444,6 +1460,7 @@ final class PetView:SCNView {
             pet.body.position.z-=0.18*duckLean
         }
         if species==0 {pet.bendNose();pet.wakePose(reach,yawn)}
+        if let age=shower {pet.sprayPose(age)}
         if snuggle>0 && species==0 {pet.embrace(snuggle)}
         if let other=companion {
             other.leap=leap

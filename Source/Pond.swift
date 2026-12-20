@@ -99,6 +99,83 @@ final class Pond {
         return max(106+half,behind)
     }
 
+    private weak var guide:PetView?
+    private var escortTime:CGFloat=0
+    private var arrivedAtBank=false
+    private var drops=[Node]()
+    private var launches=[CGPoint]()
+    var escorting:Bool {guide != nil}
+    var spraying:Bool {drops.contains{!$0.isHidden}}
+
+    private func finishEscort(){
+        guide?.duckGoal=nil
+        guide?.shower=nil
+        guide=nil
+        for n in drops {n.isHidden=true}
+    }
+
+    private func escort(_ friends:[PetView],_ frame:CGRect,_ dt:CGFloat)->CGFloat? {
+        guard let p=guide else {return nil}
+        escortTime+=dt
+        guard friends.contains(where:{$0===p}),p.duckGoal != nil,p.available,
+              p.groupX==nil || (family.activity == .nap && family.stage==1),
+              escortTime<12+frame.width/42 else {
+            finishEscort()
+            return nil
+        }
+        let s=root.scale.x
+        let origin=frame.minX+root.position.x
+        let w=p.bounds.width
+        let bank=origin+95*s+0.28*w
+        let x=p.panel.frame.midX
+        p.duckGoal=bank
+        if p.groupX != nil || p.seated>0.05 {return distance}
+        if abs(x-bank)<4 && p.hop>=1.23 {arrivedAtBank=true}
+        if !arrivedAtBank {
+            // Wait for Pip to pass the first duck, then match his actual progress.
+            let line=(x-origin+0.36*w)/s+18+19*CGFloat(count-1)
+            return min(distance,max(0,line))
+        }
+        if trip == .pond {
+            let age=(p.shower ?? 0)+dt
+            p.shower=age
+            spray(p,frame,age)
+            if age>4.6 {finishEscort();wait=12}
+        }
+        return 0
+    }
+
+    // Each drop keeps its launch point as the trunk sweeps across the pond.
+    private func spray(_ p:PetView,_ frame:CGRect,_ age:CGFloat){
+        if drops.isEmpty {
+            for i in 0..<60 {
+                let n=ball(root,0,0,58,1.55,2.35,1.5,i%3==0 ? 0xe6ffff:0x56d9ff)
+                n.isHidden=true
+                drops.append(n)
+                launches.append(.zero)
+            }
+        }
+        let tip=p.projectPoint(p.pet.snout.convertPosition(V(),to:nil))
+        let start=CGPoint(x:(p.panel.frame.minX+tip.x-frame.minX-root.position.x)/root.scale.x,
+                          y:(p.panel.frame.minY+tip.y-frame.minY-root.position.y)/root.scale.x)
+        for (i,n) in drops.enumerated(){
+            let j=CGFloat(i)
+            let u=(age-1.24-j*0.035)/0.64
+            if u<0 || u>1.25 {n.isHidden=true;continue}
+            if n.isHidden {launches[i]=start;n.isHidden=false}
+            let from=launches[i]
+            let target=ducks[min(count-1,i*count/drops.count)].root.position
+            let end=target.x+7*sin(j*2.4)
+            let t=min(1,u)
+            let arc=24+6*sin(j*1.7)
+            let splash=max(0,(u-1)*4)
+            n.position.x=from.x+(end-from.x)*t+sin(j*3.6)*splash*13
+            n.position.y=from.y+(target.y+9-from.y)*t+4*arc*t*(1-t)+32*splash*(1-splash)
+            n.eulerAngles.z=atan2(from.x-end,target.y+9-from.y+4*arc*(1-2*t))
+            n.opacity=1-splash
+        }
+    }
+
     private var declinedNap=false
     private(set) var nesting=false
     private var wakeAge:CGFloat?
@@ -112,6 +189,7 @@ final class Pond {
     var status:String {
         if !enabled {return "Hidden"}
         if feeding>0 {return "Nibbling peas"}
+        if escorting {return guide?.shower==nil ? "Following Pip":"Splash time"}
         if waking {return "Waking up"}
         if nesting {return sleepers==count ? "Asleep with Pip":"Joining Pip"}
         if let p=buddy {return ["Following Pip","Kitten tag","Puppy tag"][p.species]}
@@ -136,7 +214,7 @@ final class Pond {
         defaults.set(on,forKey:"pondEnabled")
         root.isHidden = !on
         previousTime=nil
-        if !on {feeding=0;releaseBuddy();if nesting {walk(false)}}
+        if !on {finishEscort();feeding=0;releaseBuddy();if nesting {walk(false)}}
         family.updateTimer()
     }
     func resize(_ n:Int){
@@ -146,6 +224,7 @@ final class Pond {
         if built {syncDucks()}
     }
     func walk(_ on:Bool){
+        finishEscort()
         endRide()
         wakeAge=nil
         starts=[]
@@ -164,6 +243,7 @@ final class Pond {
         guard enabled else {return}
         if nesting {walk(false)}
         releaseBuddy()
+        finishEscort()
         feeding=5.4
     }
 
@@ -234,7 +314,7 @@ final class Pond {
                 let start=starts[i]
                 let leave=min(1,max(0,(t-0.32)/0.42))
                 let travel=max(0,t-0.74)+leave*leave*0.21
-                let x=max(-94+CGFloat(i)*24,start.x-70*travel)
+                let x=max(-94+CGFloat(i)*24,start.x-42*min(1.2,travel))
                 let shore=ease((x-72)/40)
                 let height=4+(groundAt(x)-4)*shore
                 d.update(x:x,y:height,time:time+CGFloat(i),dt:dt,walk:shore,food:0,face:t<0 ? (i<middle ? 1:-1):0,perch:nil)
@@ -245,7 +325,12 @@ final class Pond {
             // Match the returning line to its leader so no one backtracks.
             distance=max(0,ducks[0].root.position.x+19*CGFloat(count-1))
             walk(false)
-            if distance>0 {speed = -70}
+            if p.available {
+                guide=p
+                escortTime=0
+                arrivedAtBank=false
+                p.duckGoal=p.panel.frame.midX
+            }
         }
     }
 
@@ -316,7 +401,7 @@ final class Pond {
         let maxTravel=max(0,end-CGFloat(count-1)*19)
         let travelTime=feeding>0 ? CGFloat(0):dt
         wait=max(0,wait-travelTime)
-        if trip == .pond && wait==0 && maxTravel>120 {
+        if !escorting && trip == .pond && wait==0 && maxTravel>120 {
             trip = .out
             walking=true
         }
@@ -347,7 +432,7 @@ final class Pond {
             }
             walk(false)
         }
-        let pip=friends.first {$0.species==0 && $0.asleep>0.87 && !$0.dragging && $0.wakeBeat==nil && $0.hop>=1.23}
+        let pip=escorting ? nil:friends.first {$0.species==0 && $0.asleep>0.87 && !$0.dragging && $0.wakeBeat==nil && $0.hop>=1.23}
         if pip==nil {declinedNap=false}
         let origin=frame.minX+root.position.x
         var nestX:CGFloat?
@@ -363,7 +448,8 @@ final class Pond {
             nesting=false
             walk(false)
         }
-        let social=nestX.map{max(0,$0)} ?? (trip == .out && feeding==0 ? play(friends,frame,dt):nil)
+        let parade=escort(friends,frame,dt)
+        let social=parade ?? nestX.map{max(0,$0)} ?? (trip == .out && feeding==0 ? play(friends,frame,dt):nil)
         let goal=min(maxTravel,social ?? (trip == .out ? destination:(trip == .back ? 0:distance)))
         let dx=goal-distance
         let pace:CGFloat=nesting ? 130:social != nil ? (game == .scatter ? 82:122):trip == .back ? 104:86
@@ -376,7 +462,7 @@ final class Pond {
             if trip == .out && social==nil {
                 trip = .pause
                 wait=CGFloat.random(in:1.7...3.8)
-            } else if trip == .back {
+            } else if trip == .back && distance==0 {
                 trip = .pond
                 walking=false
                 destination=0
@@ -416,8 +502,10 @@ final class Pond {
             let shore=ease((x-72)/40)
             let water=4+3.1*sin(time*1.9+j*2.1)
             let land=groundAt(x)
+            let hit=(guide?.shower ?? 0)-1.88-(j+0.5)*2.1/CGFloat(count)
+            let splash=sin(.pi*min(1,max(0,(hit+0.14)/0.42)))
             let jump=sin(.pi*min(1,max(0,(hopTime-0.065*(CGFloat(count-1)-j))/0.36)))
-            d.update(x:x,y:jump*9+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding,face:face,perch:perch)
+            d.update(x:x,y:jump*9+splash*12+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding,face:face,perch:perch)
         }
     }
 }

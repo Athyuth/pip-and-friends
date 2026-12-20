@@ -248,6 +248,11 @@ func runChecks(){
     pond.walk(false)
     frames(60)
     check(!pond.nesting && !pond.sliding && pond.sleepers==0,"Swim interrupts a slide and restores the rider")
+    // Give the parade a full stretch of grass regardless of where tag ended.
+    for (i,p) in pets.enumerated(){
+        let x=area.minX+area.width*0.68+CGFloat(i-1)*65
+        p.panel.setFrameOrigin(CGPoint(x:x-p.bounds.width/2,y:area.minY))
+    }
     family.social(.nap,manual:true)
     family.napLength=20
     var nested=false,joined=false
@@ -273,5 +278,23 @@ func runChecks(){
     }
     check(stages.suffix(3)==[2,1,0] && slid && landed && !pond.sliding,"sequential wake, trunk slide and hop")
     check(joined && !pond.nesting && pond.sleepers==0,"ducklings join and leave the group nap")
+    check(pond.escorting,"Pip takes over after the wake-up")
+    var parade=false,splashed=false
+    for _ in 0..<Int(60*(15+area.width/42)) {
+        advance()
+        if !pond.escorting {break}
+        let line=pond.positions
+        let pipX=pets[0].panel.frame.midX-family.meadow.panel.frame.minX
+        if line[0]>pipX && line[0]>310 && zip(line,line.dropFirst()).allSatisfy({$1-$0>28}) {
+            parade=true
+        }
+        if pond.spraying {
+            precondition(line.allSatisfy{$0<226})
+            splashed=true
+        }
+    }
+    check(parade,"Pip walks ahead of the ducklings in single file")
+    check(splashed && !pond.spraying && !pond.escorting && pets[0].duckGoal==nil && pets[0].shower==nil,
+          "Pip sprays the swimmers and returns to roaming")
     check(nested && family.nest==nil && family.team.isEmpty && pets[1].companion?.root.parent === pets[1].pet.scene.rootNode,"cuddle and wake restore the kitten")
 }

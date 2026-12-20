@@ -29,7 +29,7 @@ At snack time, **Feed All** brings Pip sugarcane, the kitten a bowl of milk and 
 - **More (…)** — Choose activities or enable cursor following. Free roaming is the default.
 - **− / +** at the top — Resize the pets together.
 - **Bluebirds − / +** — Choose one to six birds. The power button hides the flock.
-- **Ducklings − / +** — Choose one to five ducklings. They wander across the grass on their own and return for a swim. Use the walking figure to start a trip, the waves to call them back, the leaf to feed peas, and power to hide the pond.
+- **Ducklings − / +** — Choose one to five ducklings. They follow Pip in single file, play tag with the kitten and puppy, and snuggle up for naps. When they wake, one slides down Pip’s trunk. He walks them back to the pond and gives them a playful shower. Use the walking figure to start a trip, the waves to call them back, the leaf to feed peas, and power to hide the pond.
 - **Together** — Play soccer, start a chase, cuddle or feed everyone.
 - **Hide All** — Clear the desktop and bring everyone back later.
 
@@ -66,7 +66,7 @@ The script creates `Pip.app` and `Pip.zip` in the project directory. All runtime
 | [Companion.swift](Source/Companion.swift) | Kitten and puppy poses, paw movement and tails |
 | [Family.swift](Source/Family.swift) | Shared chases, passes, cuddles and wake-up timing |
 | [Birds.swift](Source/Birds.swift) | Independent bird flight, perching and the animated lawn |
-| [Pond.swift](Source/Pond.swift) | Pond, swimming, waddling and feeding |
+| [Pond.swift](Source/Pond.swift) | Duckling walks, tag, naps, swimming, feeding and splashes |
 | [LoadGuard.swift](Source/LoadGuard.swift) | CPU and GPU sampling, particle effect and automatic exit |
 | [Popover.swift](Source/Popover.swift) | Menu bar controls and live pet status |
 
