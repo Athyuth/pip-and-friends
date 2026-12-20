@@ -22,11 +22,89 @@ final class Pond {
     private var destination:CGFloat=0
     private var requested=false
     private var exploring:CGFloat=0
+    private enum Game {case meet, scatter, follow}
+    private weak var buddy:PetView?
+    private var game=Game.meet
+    private var elapsed:CGFloat=0
+    private var turn:CGFloat=0
+    private var cooldown:CGFloat=0
+    private var lastBuddy:Int?
+    private var hopTime:CGFloat=2
+
+    private func releaseBuddy(){
+        buddy?.duckGoal=nil
+        buddy=nil
+        hopTime=2
+    }
+
+    // Pet targets use screen coordinates. Duck targets use the pond's local space.
+    private func play(_ friends:[PetView],_ frame:CGRect,_ dt:CGFloat)->CGFloat? {
+        let scale=root.scale.x
+        let origin=frame.minX+root.position.x
+        let half=19*CGFloat(count-1)
+        let front=origin+(distance+half)*scale
+        func ready(_ p:PetView)->Bool {
+            p.available && p.groupX==nil && p.playX==nil && !p.dozing && p.napTime==0 && p.wakeTime==0
+        }
+        if let p=buddy {
+            if !friends.contains(where:{$0===p}) || !ready(p) || p.duckGoal==nil || elapsed>14 {
+                releaseBuddy()
+                return nil
+            }
+        } else {
+            guard cooldown<=0, distance>135+half else {return nil}
+            let nearby=friends.filter { p in
+                let gap=p.panel.frame.midX-front
+                return ready(p) && gap>p.bounds.width*0.3 && gap<210 &&
+                    front+180+p.bounds.width<frame.maxX
+            }
+            let fresh=nearby.filter {$0.species != lastBuddy}
+            guard let p=(fresh.isEmpty ? nearby:fresh).randomElement() else {return nil}
+            buddy=p
+            lastBuddy=p.species
+            elapsed=0
+            game = .meet
+            p.duckGoal=p.panel.frame.midX
+            cooldown=CGFloat.random(in:16...25)
+        }
+        guard let p=buddy else {return nil}
+        elapsed+=dt
+        let gap=p.bounds.width*0.36+16*scale
+        let x=p.panel.frame.midX
+        let behind=(x-gap-origin)/scale-half
+        func lead(){
+            game = .follow
+            p.duckGoal=min(frame.maxX-p.bounds.width*0.55,x+CGFloat.random(in:310...520))
+        }
+        if game == .meet && x-front<gap+16 {
+            if p.species==0 {
+                lead()
+            } else {
+                game = .scatter
+                turn=max(106+half,distance-145)
+                hopTime=0
+                if p.hop>=1.23 && p.jumpAge>0.8 {p.jumpAge=0;p.nextLeap=p.last+1.6}
+            }
+        }
+        if game == .scatter {
+            p.duckGoal=front+gap
+            if distance>turn+2 || x-front>gap+24 {return turn}
+            lead()
+            hopTime=0
+        }
+        if game == .follow,let target=p.duckGoal,elapsed>10 || x>=target-4 {
+            releaseBuddy()
+            return nil
+        }
+        return max(106+half,behind)
+    }
+
     var positions:[CGFloat] {ducks.map {root.position.x+$0.root.position.x*root.scale.x}}
     private var ripples=[Node]()
     var status:String {
         if !enabled {return "Hidden"}
         if feeding>0 {return "Nibbling peas"}
+        if let p=buddy {return ["Following Pip","Kitten tag","Puppy tag"][p.species]}
         switch trip {
         case .pond:return "Swimming"
         case .out:return "Waddling"
@@ -48,7 +126,7 @@ final class Pond {
         defaults.set(on,forKey:"pondEnabled")
         root.isHidden = !on
         previousTime=nil
-        if !on {feeding=0}
+        if !on {feeding=0;releaseBuddy()}
         family.updateTimer()
     }
     func resize(_ n:Int){
@@ -57,6 +135,7 @@ final class Pond {
         if built {syncDucks()}
     }
     func walk(_ on:Bool){
+        releaseBuddy()
         walking=on
         requested=on
         defaults.removeObject(forKey:"ducksWalk")
@@ -66,7 +145,7 @@ final class Pond {
         wait=on ? 0:22
         feeding=0
     }
-    func feed(){if enabled {feeding=5.4}}
+    func feed(){if enabled {releaseBuddy();feeding=5.4}}
 
     private func syncDucks(){
         while ducks.count>count {ducks.removeLast().root.removeFromParentNode()}
@@ -112,7 +191,7 @@ final class Pond {
         syncDucks()
     }
 
-    func update(time:CGFloat,frame:CGRect,dock:CGRect,ground:CGFloat,padding:CGFloat){
+    func update(time:CGFloat,frame:CGRect,dock:CGRect,ground:CGFloat,padding:CGFloat,friends:[PetView]=[]){
         guard enabled else {return}
         if !built {build()}
         let dt=min(0.1,max(0,time-(previousTime ?? time)))
@@ -145,16 +224,19 @@ final class Pond {
         destination=min(destination,maxTravel)
         distance=min(distance,maxTravel)
         if trip == .pause && wait==0 {trip = .back}
-        let goal:CGFloat=trip == .out ? destination:(trip == .back ? 0:distance)
+        cooldown=max(0,cooldown-dt)
+        hopTime+=dt
+        let social=trip == .out && feeding==0 ? play(friends,frame,dt):nil
+        let goal=min(maxTravel,social ?? (trip == .out ? destination:(trip == .back ? 0:distance)))
         let dx=goal-distance
-        let pace:CGFloat=trip == .back ? 104:86
+        let pace:CGFloat=social != nil ? (game == .scatter ? 82:122):trip == .back ? 104:86
         let desired=dx.sign == .minus ? -min(pace,sqrt(320*abs(dx))):min(pace,sqrt(320*abs(dx)))
         speed+=max(-180*dt,min(180*dt,(feeding>0 ? 0:desired)-speed))
         distance+=max(-abs(dx),min(abs(dx),speed*dt))
         if abs(distance-goal)<0.25 {
             distance=goal
             speed=0
-            if trip == .out {
+            if trip == .out && social==nil {
                 trip = .pause
                 wait=CGFloat.random(in:1.7...3.8)
             } else if trip == .back {
@@ -184,7 +266,8 @@ final class Pond {
                 let stepHeight=dock.maxY-frame.minY
                 land+=(stepHeight*blend-y)/scale+sin(.pi*blend)*14
             }
-            d.update(x:x,y:water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding)
+            let jump=sin(.pi*min(1,max(0,(hopTime-0.065*(CGFloat(count-1)-j))/0.36)))
+            d.update(x:x,y:jump*9+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding)
         }
     }
 }
@@ -230,19 +313,24 @@ private final class Duckling {
         let heading=1.02*tanh(delta*1.6)+0.11*sin(time*2)
         yaw+=(heading-yaw)*(1-exp(-dt*6))
         root.eulerAngles.y=yaw
-        cycle+=abs(step)*CGFloat.pi/16
+        cycle+=abs(step)*CGFloat.pi/14
         let gait=walk*ease(abs(step)/max(0.001,dt*35))
         let stride=sin(cycle)*gait
         let dip=food>0 ? ease(food/0.5)*ease((5.4-food)/0.45)*pow(max(0,sin(time*5)),2):0
-        body.position.y=sin(time*3.5)*0.8+abs(stride)*walk*1.5
-        body.eulerAngles.z=0.11*stride*walk
-        neck.position=V(0,9.3-7*dip,4.5+2*dip)
+        // Shift over the planted foot while the opposite web swings forward.
+        body.position=V(1.55*stride,0.65*sin(time*3.5)*(1-gait)+1.35*stride*stride,0)
+        body.eulerAngles.z = -0.19*stride
+        body.eulerAngles.y=0.15*cos(cycle)*gait
+        neck.eulerAngles.z=0.15*stride
+        neck.eulerAngles.y = -body.eulerAngles.y
+        neck.position=V(0,9.3-7*dip,4.5+2*dip-0.95*sin(2*cycle)*gait)
         neck.eulerAngles.x=0.09*sin(time*4)+0.87*dip
         for (i,f) in feet.enumerated(){
             f.isHidden=walk<0.2
             let phase=i==0 ? stride:-stride
-            f.position.y = -5+max(0,phase)*2.1
-            f.position.z=2+cos(cycle)*gait*(i==0 ? 4:-4)
+            f.position.y = -5+max(0,phase)*3.1
+            f.eulerAngles.x=0.44*max(0,phase)*cos(cycle)*(i==0 ? 1:-1)
+            f.position.z=1-cos(cycle)*gait*(i==0 ? 6:-6)
         }
         pea.position=V(0,-1,15)
         pea.isHidden=food<=0 || dip>0.76

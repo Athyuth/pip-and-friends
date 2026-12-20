@@ -314,7 +314,7 @@ final class Family {
                 if visible != 7 {upcoming = .tag}
                 if upcoming == .soccer && !pets.allSatisfy({$0.autoSoccer}) { upcoming = .tag }
                 let participants=upcoming == .tag ? Array(pets.suffix(2)):pets
-                if participants.allSatisfy({$0.playX==nil && $0.available && $0.panel.screen==participants[0].panel.screen && $0.hop>=1.23 && (upcoming == .nap || $0.asleep==0)}) {
+                if participants.allSatisfy({$0.duckGoal==nil && $0.playX==nil && $0.available && $0.panel.screen==participants[0].panel.screen && $0.hop>=1.23 && (upcoming == .nap || $0.asleep==0)}) {
                     switch upcoming {
                     case .tag: social(.tag,manual:false);upcoming = .nap
                     case .nap: social(.nap,manual:false);upcoming = .soccer
@@ -447,7 +447,7 @@ final class Family {
         if age>napLength+10.4 {finish()}
     }
     func avoidCrowding(){
-        for a in pets where enabled(a.species) && a.playX==nil && a.available {
+        for a in pets where enabled(a.species) && a.duckGoal==nil && a.playX==nil && a.available {
             for b in pets where enabled(b.species) && a !== b {
                 let gap=b.panel.frame.midX-a.panel.frame.midX
                 let spacing=(a.bounds.width+b.bounds.width)*0.46
@@ -561,7 +561,7 @@ extension Family {
         }
         var groups=[ObjectIdentifier:[PetView]]()
         for p in pets {
-            guard enabled(p.species),p.available,p.groupX==nil,p.napTime==0,!p.dozing else {p.focus=nil;p.playX=nil;continue}
+            guard enabled(p.species),p.available,p.duckGoal==nil,p.groupX==nil,p.napTime==0,!p.dozing else {p.focus=nil;p.playX=nil;continue}
             let frame=p.panel.frame
             var screen:NSRect?
             var best:Sight?

@@ -833,6 +833,7 @@ final class PetView:SCNView {
         if species==0 {pet.bendNose()}
     }
     var companion:Companion?
+    var duckGoal:CGFloat?
     var playX:CGFloat?
     var playSide:CGFloat=1,lookYaw:CGFloat=0,lookPitch:CGFloat=0,trunkLift:CGFloat=0
     var pursuing=false
@@ -877,6 +878,7 @@ final class PetView:SCNView {
     }
     @objc func quitPet(){ NSApp.terminate(nil) }
     func resetAction(){
+        duckGoal=nil
         playX=nil;focus=nil
         if groupX != nil {family.finish()}
         if visitor != nil {flyAway()}
@@ -1179,7 +1181,7 @@ final class PetView:SCNView {
         dock=family.docks.frame(on:screen,now:now)
         var p=panel.frame.origin
         let w=bounds.width
-        let roaming = playX==nil && groupX==nil && !following && action == .auto && !paused && !pressed && toy==nil && meal==0
+        let roaming = duckGoal==nil && playX==nil && groupX==nil && !following && action == .auto && !paused && !pressed && toy==nil && meal==0
         if let b=visitor {
             let cue=b.sneeze-0.42
             if soundEnabled && b.age<cue && b.age+dt>=cue {
@@ -1207,7 +1209,7 @@ final class PetView:SCNView {
         }
         let ballGoal=toy == nil ? nil:updateBall(hop<1.23 ? 0 : dt,r)
         let chasing=toy != nil
-        let goal=ballGoal ?? groupX ?? playX ?? mouse.x
+        let goal=ballGoal ?? groupX ?? playX ?? duckGoal ?? mouse.x
         let dx=(chasing ? goal : max(r.minX+w/2,min(r.maxX-w/2,goal)))-panel.frame.midX
         let excursion=action == .walk || action == .run
         if excursion {
@@ -1216,14 +1218,14 @@ final class PetView:SCNView {
         }
         let playing=visitor != nil
         if let b=visitor, b.age>1.6 {direction=b.trail}
-        let tracking=playX != nil || groupX != nil || (following && !excursion && !playing) || chasing
-        let distance=tracking ? max(0,abs(dx)-(chasing || groupX != nil ? 0 : 14)) : w
-        let canMove=playX != nil || groupX != nil || playing || chasing || excursion || (action == .auto && !paused && now>rest)
+        let tracking=duckGoal != nil || playX != nil || groupX != nil || (following && !excursion && !playing) || chasing
+        let distance=tracking ? max(0,abs(dx)-(chasing || groupX != nil || duckGoal != nil ? 0 : 14)) : w
+        let canMove=duckGoal != nil || playX != nil || groupX != nil || playing || chasing || excursion || (action == .auto && !paused && now>rest)
         // Separate start and stop distances so a hovering target cannot flip the stride.
         if playX==nil || distance<3 {pursuing=false}
         else if distance>max(10,w*0.19) {pursuing=true}
         let moving=(playX==nil || pursuing) && canMove && shot<0 && hop>=1.23 && !pressed && meal==0 && distance>2 && (!chasing || flight>0.36)
-        idle = moving || pressed || love>0 || chasing || meal>0 ? 0 : idle+dt
+        idle = duckGoal != nil || moving || pressed || love>0 || chasing || meal>0 ? 0 : idle+dt
         let nap=dozing || action == .sleep || (groupX==nil && action == .auto && idle>28)
         let sit=nap || action == .sit || (groupX==nil && idle>4) || meal>0
         // Keep each stage reversible if a click interrupts a nap.
@@ -1262,6 +1264,7 @@ final class PetView:SCNView {
             pace=0.48*(1-ease((t-1.1)/0.65))+(0.72+0.2*sin(t*2.3))*ease((t-2.45)/0.85)*(1-ease((t-5.9)/0.85))
             if edge<w*0.72 {pace=0}
         }
+        if duckGoal != nil {pace=min(1.42,(species==0 ? 66:90)/w)}
         if let rate=socialSpeed {pace=rate}
         // Brake before a turn, then accelerate as the body faces the new direction.
         let align=ease(yaw*direction/1.13)
@@ -1350,7 +1353,7 @@ final class PetView:SCNView {
             pet.cane.eulerAngles=V(0.14,0.18,-0.32+0.083*chew)
         }
         jumpAge+=dt
-        let excited=playX != nil || chasing || (visitor?.age ?? 20)<6 || (groupX != nil && family.activity == .tag)
+        let excited=duckGoal != nil || playX != nil || chasing || (visitor?.age ?? 20)<6 || (groupX != nil && family.activity == .tag)
         if !chasing && !(playX != nil && interest == .ball) && species>0 && jumpAge>0.8 && now>nextLeap && moving && seated<0.05 && abs(velocity)>0.31 {
             jumpAge=0
             nextLeap=now+(excited ? Double.random(in:1.2...2.2):Double.random(in:6...15))
@@ -1359,7 +1362,7 @@ final class PetView:SCNView {
         pet.root.position.y+=0.38*leap
         pet.shadow.opacity*=1-0.7*leap
         let attention=1-exp(-dt*7)
-        let pitchTarget:CGFloat=playX==nil ? 0:(interest == .ball ? 0.14:-0.22)
+        let pitchTarget:CGFloat=duckGoal != nil ? 0.16:playX==nil ? 0:(interest == .ball ? 0.14:-0.22)
         lookPitch+=(pitchTarget-lookPitch)*attention
         lookYaw+=((playX==nil ? 0:playLook)-lookYaw)*attention
         trunkLift+=((pitchTarget<0 ? 0.34:0)-trunkLift)*attention
@@ -1374,7 +1377,7 @@ final class PetView:SCNView {
             pet.trunk[0].eulerAngles.x-=0.37*bounce
             pet.shadow.opacity*=1-0.45*bounce
         }
-        let looking=watching && playX==nil && !paused
+        let looking=duckGoal==nil && watching && playX==nil && !paused
         let cursor=looking && following
         let lift:CGFloat=cursor ? min(0.24,max(0,(mouse.y-panel.frame.midY)/900)):0.075
         let offset:CGFloat=cursor ? 0.15*tanh(dx/(0.4*w)):0

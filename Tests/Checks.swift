@@ -136,6 +136,29 @@ func runChecks(){
     pond.walk(false)
     walkFrames(200)
     check(pond.positions.allSatisfy{$0<226},"manual recall during a walk")
+    for p in pets {
+        let outing=Pond()
+        outing.set(true)
+        outing.walk(true)
+        let w=p.bounds.width
+        p.panel.setFrameOrigin(CGPoint(x:540-w/2,y:0))
+        var chased=false,led=false
+        for i in 0..<250 {
+            outing.update(time:CGFloat(i)*0.05,frame:field,dock:.null,ground:0,padding:22,friends:[p])
+            guard let target=p.duckGoal else {continue}
+            let x=p.panel.frame.midX
+            if target<x-10 {chased=true}
+            if target>x+50 {led=true}
+            p.panel.setFrameOrigin(CGPoint(x:x-w/2+max(-4,min(4,target-x)),y:0))
+            if led && outing.positions.last!>575 {break}
+        }
+        let line=outing.positions
+        check(led && (p.species==0 || chased) && line.last!>575 && line.last!<p.panel.frame.midX &&
+              zip(line,line.dropFirst()).allSatisfy{$1-$0>28},"ducklings trail pet \(p.species) in order after meeting")
+        outing.walk(false)
+        check(p.duckGoal==nil,"recall releases pet \(p.species)")
+        p.jumpAge=2
+    }
     pond.set(false)
     check(family.animationTimer==nil && !family.meadow.panel.isVisible,"hide all suspends animation")
     flock.set(true)

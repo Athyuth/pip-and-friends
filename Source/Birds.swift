@@ -477,7 +477,8 @@ final class Meadow {
             }
         }
         if !panel.isVisible {panel.orderFrontRegardless()}
-        pond.update(time:time,frame:frame,dock:dock,ground:0,padding:pet.bounds.width*0.26)
+        pond.update(time:time,frame:frame,dock:dock,ground:0,padding:pet.bounds.width*0.26,
+                    friends:family.pets.filter {family.enabled($0.species) && $0.panel.screen==pet.panel.screen})
         for n in tufts {
             let x=n.position.x
             n.eulerAngles.z = -0.055+0.092*sin(x*0.012-time*1.8)+0.042*sin(x*0.033-time*3.1)
