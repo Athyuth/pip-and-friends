@@ -1227,7 +1227,11 @@ final class PetView:SCNView {
         else if distance>max(10,w*0.19) {pursuing=true}
         let moving=(playX==nil || pursuing) && canMove && shot<0 && hop>=1.23 && !pressed && meal==0 && distance>2 && (!chasing || flight>0.36)
         idle = duckGoal != nil || moving || pressed || love>0 || chasing || meal>0 ? 0 : idle+dt
-        let nap=dozing || action == .sleep || (groupX==nil && action == .auto && idle>28)
+        var nap=dozing || action == .sleep || (groupX==nil && action == .auto && idle>28)
+        if species==0 && !nap && groupX==nil && !dragging && meal==0 && !chasing && !playing {
+            family.meadow.pond.beginWake()
+            nap=family.meadow.pond.waking
+        }
         let sit=nap || action == .sit || (groupX==nil && idle>4) || meal>0
         // Keep each stage reversible if a click interrupts a nap.
         if nap && sitTime>0.94 {

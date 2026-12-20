@@ -242,20 +242,36 @@ func runChecks(){
     pond.set(true)
     frames(1200)
     check(pond.sleepers==3 && pond.nesting,"ducklings sleep beside a resting Pip")
+    pets[0].petMe()
+    frames(64)
+    check(pond.sliding && pond.sleepers==0,"solo wake starts the trunk slide")
     pond.walk(false)
     frames(60)
-    check(!pond.nesting && pond.sleepers==0,"Swim wakes the ducklings without waking Pip")
+    check(!pond.nesting && !pond.sliding && pond.sleepers==0,"Swim interrupts a slide and restores the rider")
     family.social(.nap,manual:true)
     family.napLength=20
     var nested=false,joined=false
+    var stages=[Int]()
+    var slid=false,landed=false
+    var leader:CGFloat?
     for _ in 0..<3600 {
         advance()
+        if pond.waking {
+            if stages.last != pond.sleepers {stages.append(pond.sleepers)}
+            if pond.sliding {slid=true}
+            if slid && !pond.sliding {landed=true}
+            leader=pond.positions.first
+        } else if let x=leader {
+            check(pond.positions[0]<=x+1,"leader keeps moving toward pond after hop")
+            leader=nil
+        }
         if family.nest != nil {
             nested=true
             if pond.sleepers==3 {joined=true}
         }
         if family.team.isEmpty {break}
     }
+    check(stages.suffix(3)==[2,1,0] && slid && landed && !pond.sliding,"sequential wake, trunk slide and hop")
     check(joined && !pond.nesting && pond.sleepers==0,"ducklings join and leave the group nap")
     check(nested && family.nest==nil && family.team.isEmpty && pets[1].companion?.root.parent === pets[1].pet.scene.rootNode,"cuddle and wake restore the kitten")
 }

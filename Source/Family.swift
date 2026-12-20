@@ -440,6 +440,7 @@ final class Family {
             let tuck=ease((t-0.61)/1.87)*(1-ease(wake/1.35))
             p.watch=([0,0.74,-0.69][i]+[0.045,0.34,-0.17][i]*tuck)*(1-ease(wake/1.5))
         }
+        if age>=napLength+3.45 {meadow.pond.beginWake()}
         shareScene(age>3.4 && age<napLength+3.3)
         // Wait for the kitten to curl up. Release her before anyone stands.
         pets[0].snuggle=ease((age-4.3)/2.67)*(1-ease((age-napLength-1.39)/1.8))

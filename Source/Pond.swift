@@ -101,12 +101,18 @@ final class Pond {
 
     private var declinedNap=false
     private(set) var nesting=false
+    private var wakeAge:CGFloat?
+    private var starts=[V]()
+    private var mount:Node?
+    var waking:Bool {wakeAge != nil}
+    var sliding:Bool {mount != nil}
     var sleepers:Int {ducks.filter{$0.sleep>=1}.count}
     var positions:[CGFloat] {ducks.map {root.position.x+$0.root.position.x*root.scale.x}}
     private var ripples=[Node]()
     var status:String {
         if !enabled {return "Hidden"}
         if feeding>0 {return "Nibbling peas"}
+        if waking {return "Waking up"}
         if nesting {return sleepers==count ? "Asleep with Pip":"Joining Pip"}
         if let p=buddy {return ["Following Pip","Kitten tag","Puppy tag"][p.species]}
         switch trip {
@@ -134,11 +140,15 @@ final class Pond {
         family.updateTimer()
     }
     func resize(_ n:Int){
+        if waking {walk(false)}
         count=max(1,min(n,limit))
         defaults.set(count,forKey:"duckCount")
         if built {syncDucks()}
     }
     func walk(_ on:Bool){
+        endRide()
+        wakeAge=nil
+        starts=[]
         if nesting {declinedNap=true;nesting=false}
         releaseBuddy()
         walking=on
@@ -155,6 +165,88 @@ final class Pond {
         if nesting {walk(false)}
         releaseBuddy()
         feeding=5.4
+    }
+
+    func beginWake(){
+        guard nesting,!waking,ducks.count==count,ducks[count/2].sleep>0.75 else {return}
+        starts=ducks.map{$0.root.position}
+        wakeAge=0
+    }
+
+    private func endRide(){
+        guard let anchor=mount else {return}
+        for child in anchor.childNodes {root.addChildNode(child)}
+        anchor.removeFromParentNode()
+        mount=nil
+    }
+
+    // Keep the rider in pond coordinates, projecting just in front of the trunk
+    // during the slide. The orthographic camera preserves the duckling's size.
+    private func ride(_ p:PetView,_ frame:CGRect,_ age:CGFloat,_ dt:CGFloat,_ time:CGFloat){
+        let scale=root.scale.x
+        let left=(p.panel.frame.minX-frame.minX-root.position.x)/scale
+        let floor=(p.panel.frame.minY-frame.minY-root.position.y)/scale
+        let rider=count/2
+        let start=starts[rider]
+        let duck=ducks[rider]
+        func nose(_ index:Int)->CGPoint {
+            let joint=p.pet.joints[index]
+            let point=p.projectPoint(joint.convertPosition(V(),to:nil))
+            return CGPoint(x:left+point.x/scale,y:floor+point.y/scale+8)
+        }
+        let base=nose(8),mid=nose(9),tip=nose(10)
+        let climb=ease((age-0.28)/0.54)
+        let slide=min(1,max(0,(age-0.82)/0.73))
+        let u=slide*slide
+        let v=1-u
+        let hop=min(1,max(0,(age-1.55)/0.43))
+        let landing=max(-96,tip.x-26)
+        let x=start.x+(base.x-start.x)*climb+2*v*u*(mid.x-base.x)+u*u*(tip.x-base.x)+(landing-tip.x)*hop
+        let y=start.y+(base.y-start.y)*climb+sin(.pi*climb)*21+2*v*u*(mid.y-base.y)+u*u*(tip.y-base.y)
+        let height=y+(floor+10-tip.y)*hop+4*hop*(1-hop)*17
+        duck.update(x:x,y:height,time:time,dt:dt,walk:hop,food:0,face:0,perch:nil,riding:true)
+        duck.body.eulerAngles.x=0.25*sin(.pi*slide)-0.18*sin(.pi*hop)
+        if age>=0.28 && age<1.55 {
+            let camera=p.pet.camera
+            if mount==nil {
+                let anchor=Node()
+                p.pet.scene.rootNode.addChildNode(anchor)
+                anchor.addChildNode(duck.root)
+                mount=anchor
+            }
+            let factor=CGFloat(camera.camera!.orthographicScale)*2*scale/p.bounds.height
+            let depth=p.projectPoint(V(0,0,3.4)).z
+            let origin=p.unprojectPoint(V(-left*scale,-floor*scale,depth))
+            mount?.orientation=camera.orientation
+            mount?.scale=V(factor,factor,factor)
+            mount?.position=origin
+        } else {endRide()}
+    }
+
+    private func wake(_ p:PetView,_ frame:CGRect,_ dt:CGFloat,_ time:CGFloat,groundAt:(CGFloat)->CGFloat){
+        guard let age=wakeAge else {return}
+        let middle=count/2
+        for (i,d) in ducks.enumerated(){
+            let t=age-CGFloat(i)*0.43
+            if i==middle && t>=0 {
+                ride(p,frame,t,dt,time)
+            } else if i != middle {
+                let start=starts[i]
+                let leave=min(1,max(0,(t-0.32)/0.42))
+                let travel=max(0,t-0.74)+leave*leave*0.21
+                let x=max(-94+CGFloat(i)*24,start.x-70*travel)
+                let shore=ease((x-72)/40)
+                let height=4+(groundAt(x)-4)*shore
+                d.update(x:x,y:height,time:time+CGFloat(i),dt:dt,walk:shore,food:0,face:t<0 ? (i<middle ? 1:-1):0,perch:nil)
+            }
+        }
+        wakeAge=age+dt
+        if age>=CGFloat(middle)*0.43+2 {
+            // Match the returning line to its leader so no one backtracks.
+            distance=max(0,ducks[0].root.position.x+19*CGFloat(count-1))
+            walk(false)
+            if distance>0 {speed = -70}
+        }
     }
 
     private func syncDucks(){
@@ -236,7 +328,26 @@ final class Pond {
         if trip == .pause && wait==0 {trip = .back}
         cooldown=max(0,cooldown-dt)
         hopTime+=dt
-        let pip=friends.first {$0.species==0 && $0.asleep>0.87 && !$0.pressed && $0.wakeBeat==nil && $0.hop>=1.23}
+        func groundAt(_ x:CGFloat)->CGFloat {
+            var land:CGFloat = -9
+            if !dock.isNull {
+                // Follow the same raised section of grass as the other pets.
+                let worldX=frame.minX+root.position.x+scale*x
+                let inside=min(worldX-dock.minX+padding,dock.maxX+padding-worldX)
+                let blend=ease((inside+22)/44)
+                let stepHeight=dock.maxY-frame.minY
+                land+=(stepHeight*blend-y)/scale+sin(.pi*blend)*14
+            }
+            return land
+        }
+        if waking {
+            if let p=friends.first(where:{$0.species==0 && !$0.dragging && $0.pet.joints.count>10}) {
+                wake(p,frame,dt,time,groundAt:groundAt)
+                return
+            }
+            walk(false)
+        }
+        let pip=friends.first {$0.species==0 && $0.asleep>0.87 && !$0.dragging && $0.wakeBeat==nil && $0.hop>=1.23}
         if pip==nil {declinedNap=false}
         let origin=frame.minX+root.position.x
         var nestX:CGFloat?
@@ -304,15 +415,7 @@ final class Pond {
             x=d.advance(to:x,dt:dt)
             let shore=ease((x-72)/40)
             let water=4+3.1*sin(time*1.9+j*2.1)
-            var land:CGFloat = -9
-            if !dock.isNull {
-                // Follow the same raised section of grass as the other pets.
-                let worldX=frame.minX+root.position.x+scale*x
-                let inside=min(worldX-dock.minX+padding,dock.maxX+padding-worldX)
-                let blend=ease((inside+22)/44)
-                let stepHeight=dock.maxY-frame.minY
-                land+=(stepHeight*blend-y)/scale+sin(.pi*blend)*14
-            }
+            let land=groundAt(x)
             let jump=sin(.pi*min(1,max(0,(hopTime-0.065*(CGFloat(count-1)-j))/0.36)))
             d.update(x:x,y:jump*9+water+(land-water)*shore,time:time+0.57*j,dt:dt,walk:shore,food:feeding,face:face,perch:perch)
         }
@@ -365,12 +468,13 @@ private final class Duckling {
         return root.position.x+max(-dt*144,min(dt*144,delta))
     }
 
-    func update(x:CGFloat,y:CGFloat,time:CGFloat,dt:CGFloat,walk:CGFloat,food:CGFloat,face:CGFloat,perch:CGFloat?){
+    func update(x:CGFloat,y:CGFloat,time:CGFloat,dt:CGFloat,walk:CGFloat,food:CGFloat,face:CGFloat,perch:CGFloat?,riding:Bool=false){
         if !initialized {root.position=V(x,y,28);initialized=true}
         let step=x-root.position.x
         let climbing=perch != nil && arrived
         lift=min(1,max(0,lift+dt*(climbing ? 1.8:-2.3)))
         if let top=perch,climbing {rise=top-y}
+        if riding {lift=0}
         let up=ease(lift)
         let height=y+rise*up+sin(.pi*up)*18
         root.position=V(x,root.position.y+max(-dt*510,min(dt*510,height-root.position.y)),28)
@@ -387,6 +491,7 @@ private final class Duckling {
         let dip=food>0 ? ease(food/0.5)*ease((5.4-food)/0.45)*pow(max(0,sin(time*5)),2):0
         // Shift over the planted foot while the opposite web swings forward.
         body.position=V(1.55*stride,0.65*sin(time*3.5)*(1-gait)+1.35*stride*stride,0)
+        body.eulerAngles.x=0
         body.eulerAngles.z = -0.19*stride
         body.eulerAngles.y=0.15*cos(cycle)*gait
         neck.eulerAngles.z=0.15*stride
