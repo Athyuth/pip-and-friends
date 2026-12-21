@@ -36,7 +36,12 @@ extension PetView {
         if groupX != nil {
             switch family.activity {
             case .soccer:
-                return ["Joining the game","Passing the ball","Chasing the ball","Celebrating"][family.stage]
+                if family.stage==2 {
+                    if toy==nil {return "Watching the ball"}
+                    if shot>=0.43 {return "Celebrating"}
+                    return handoffs>0 && tap<0.85 ? "Taking over":"Dribbling"
+                }
+                return family.stage==0 ? "Joining the game":family.stage==1 ? "Passing the ball":"Celebrating"
             case .tag:
                 if family.stage==2 {
                     return family.team[family.side>0 ? 0:1] === self ? "Giving chase":"Leading the chase"

@@ -143,7 +143,8 @@ final class Family {
     var passX:CGFloat=0,passBase:CGFloat=0
     var ball:NSPanel?
     var side:CGFloat=1
-    var route=[0,1,2,1,0,1,2]
+    var route=[2,1,0]
+    private var kickoff=[CGFloat]()
     func launch(){
         for i in 0..<3 {
             let p=PetView(frame:NSRect(x:0,y:0,width:100,height:100))
@@ -269,13 +270,14 @@ final class Family {
         for p in pets {p.playX=nil;p.focus=nil}
         team=pets.sorted{$0.panel.frame.midX<$1.panel.frame.midX}
         side=meadow.pond.enabled || Bool.random() ? 1:-1
-        route=side>0 ? [0,1,2,1,0,1,2]:[2,1,0,1,2,1,0]
+        route=side>0 ? [2,1,0]:[0,1,2]
         age=0;stage=0
         let area=screen.visibleFrame
         let width=team.map{$0.bounds.width}.max()!
         let gap=min(1.78*width,area.width*0.30)
+        kickoff=(0..<3).map {area.midX+CGFloat($0-1)*gap}
         for (i,p) in team.enumerated(){
-            p.groupX=area.midX+CGFloat(i-1)*gap
+            p.groupX=p.panel.frame.midX
             p.watch=i==2 ? -1.08:1.08
         }
     }
@@ -298,6 +300,7 @@ final class Family {
             meadow.tick(dt,anchor,area:area)
         } else if meadow.panel.isVisible {meadow.panel.orderOut(nil)}
         if visible==0 {return}
+        for owner in pets where owner.justKicked {relay(owner)}
         noticePlay(dt)
         let mouse=NSEvent.mouseLocation
         func step(_ pet:PetView){
@@ -465,15 +468,40 @@ final class Family {
             }
         }
     }
+    private func relay(_ owner:PetView){
+        guard let area=owner.panel.screen?.visibleFrame else {return}
+        let direction=owner.kickSide
+        let edge=direction>0 ? area.maxX:area.minX
+        let space=(edge-owner.ballX)*direction-108
+        guard space>135 else {return}
+        let shared=activity == .soccer && stage==2 && owner.toy===ball
+        let candidates=(shared ? team:pets).filter { p in
+            guard p !== owner,enabled(p.species),p.available,p.duckGoal==nil,
+                  p.panel.screen==owner.panel.screen,p.hop>=1.23,p.seated<0.12,
+                  p.wakeTime==0,!p.dozing else {return false}
+            return shared || (p.groupX==nil && abs(p.panel.frame.midX-owner.ballX)<315)
+        }
+        func ahead(_ p:PetView)->CGFloat {(p.panel.frame.midX-owner.ballX)*direction}
+        let forward=candidates.filter{ahead($0)>12 && ahead($0)<space-45}.min{ahead($0)<ahead($1)}
+        if let receiver=forward {
+            let lead=receiver.contactDistance+receiver.bounds.width*0.48
+            owner.passBall(to:receiver,travel:min(space-12,ahead(receiver)+lead))
+        } else if let chaser=candidates.filter({ahead($0)<=12 && ahead($0) > (shared ? -550:-315)}).max(by:{ahead($0)<ahead($1)}) {
+            // A loose touch gives the closest trailing pet a chance to overtake.
+            owner.passBall(to:chaser,travel:min(space-12,max(115,chaser.bounds.width*1.45)))
+        }
+    }
     func game(_ dt:CGFloat){
         age+=dt
         guard let area=(team[0].panel.screen ?? NSScreen.main)?.visibleFrame else {finish();return}
         let w=team.map{$0.bounds.width}.max()!
         let size=Soccer.ball
-        let ready=stage==0 && gathered
         if stage==0 {
+            for (order,i) in route.enumerated() where age>=CGFloat(order)*0.55 {
+                team[i].groupX=kickoff[i]
+            }
             if age>40 {finish();return}
-            guard ready else {return}
+            guard age>=1.1 && gathered else {return}
             let first=team[route[0]]
             ball=first.makeBall(first.panel.frame.midX,first.panel.frame.minY)
             passX=first.panel.frame.midX;passBase=first.panel.frame.minY
@@ -482,7 +510,7 @@ final class Family {
         guard let ball=ball else {return}
         let first=team[route[0]]
         if stage==1 {
-            let pass=min(5,Int(age/1.42))
+            let pass=min(route.count-2,Int(age/1.42))
             let t=age-CGFloat(pass)*1.42
             let a=team[route[pass]], b=team[route[pass+1]]
             let sign:CGFloat=route[pass+1]>route[pass] ? 1:-1
@@ -503,9 +531,9 @@ final class Family {
                 if p===a && t>0.29 && t<0.84 {p.strike(sign,t-0.53)}
                 if p===b && t>1.18 {p.strike(-sign,t-1.42)}
             }
-            if age>=8.52 {
+            if age>=CGFloat(route.count-1)*1.42 {
                 stage=2;age=0
-                // Hand the same ball to the receiver for a real final dribble.
+                // Start the live attack from the last back pass.
                 let leader=team[route.last!]
                 leader.clearToy()
                 leader.toy=ball
@@ -521,14 +549,11 @@ final class Family {
                 leader.groupX=leader.panel.frame.midX
             }
         } else if stage==2 {
-            let leader=team[route.last!]
-            for (i,p) in team.enumerated() where p !== leader {
-                let gap=min(w*1.13,area.width*0.24)
-                p.groupX=leader.panel.frame.midX-side*gap*CGFloat(side>0 ? 2-i:i)
-                p.watch=side*1.1
-                p.socialSpeed=p.species==0 ? 0.78:p.species==1 ? 1.22:1.36
-            }
-            if leader.toy==nil {
+            if let carrier=team.first(where:{$0.toy===ball}) {
+                for p in team where p !== carrier {
+                    p.watch=carrier.ballX>p.panel.frame.midX ? 1.05:-1.05
+                }
+            } else {
                 for p in team {p.groupX=p.panel.frame.midX;p.love=1;p.watch=0}
                 stage=3;age=0
             }
@@ -615,7 +640,14 @@ extension Family {
                 let dx=x-p.panel.frame.midX
                 let w=p.bounds.width
                 guard let area=p.panel.screen?.visibleFrame else {continue}
-                let pad=w*(sight.kind == .ball ? 0.35:0.52)
+                if sight.kind == .ball {
+                    // Stay open for a pass instead of shadowing the dribbler.
+                    p.playX=p.panel.frame.midX
+                    p.interest = .ball
+                    p.playLook=0.33*tanh(dx/w)
+                    continue
+                }
+                let pad=w*0.52
                 let prior=p.playX ?? p.panel.frame.midX
                 func cost(_ target:CGFloat)->CGFloat {
                     let overlap=occupied.reduce(CGFloat(0)) {sum,item in
@@ -637,22 +669,10 @@ extension Family {
                 p.playX=previous+max(-limit,min(limit,follow))
                 p.interest=sight.kind
                 p.playLook=0.33*tanh(dx/w)
-                if sight.kind != .ball && p.jumpAge>0.75 && abs(dx)<w*0.63 && p.last>p.nextLeap && p.seated<0.1 && p.hop>=1.23 {
+                if p.jumpAge>0.75 && abs(dx)<w*0.63 && p.last>p.nextLeap && p.seated<0.1 && p.hop>=1.23 {
                     p.jumpAge=0;p.nextLeap=p.last+1.5
                 }
-                if sight.kind == .ball,let host=sight.host,host.canShareBall,p.hop>=1.23,p.seated<0.1,
-                   abs(dx)>p.contactDistance*0.65,
-                   p.yaw*dx>abs(dx)*0.65,abs(p.panel.frame.minY-host.ballBase)<12 {
-                    let side:CGFloat=dx>0 ? 1:-1
-                    let closing=side*(p.velocity*w-host.roll*host.kickSide*host.bounds.width)
-                    let gap=abs(dx)-p.contactDistance
-                    if closing>0 && gap<closing*0.24 {
-                        p.strike(side,min(0,-gap/closing))
-                        if gap<=max(1,closing*dt) {
-                            host.nudge(by:p)
-                        }
-                    }
-                }
+
             }
         }
     }

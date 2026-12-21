@@ -263,13 +263,32 @@ func runChecks(){
     family.start(manual:true)
     check(family.side>0,"group soccer aims away from the pond")
     var passed=false,dribbled=false
+    var carriers=[Int]()
+    var net:NSPanel?
+    var parallel=false
     for _ in 0..<2700 {
         advance()
         if family.stage==1 && family.ball != nil {passed=true}
-        if family.stage==2 && pets.contains(where:{$0.toy != nil && $0.tap<0.2}) {dribbled=true}
+        if family.stage==2,let owner=pets.first(where:{$0.toy != nil}) {
+            if owner.tap<0.2 {dribbled=true}
+            if carriers.last != owner.species {carriers.append(owner.species)}
+            if net==nil {net=owner.goalWindow}
+            precondition(owner.toy===family.ball && owner.goalWindow===net)
+            if pets.allSatisfy({abs($0.velocity)>0.3}) {parallel=true}
+        }
         if family.team.isEmpty {break}
     }
+    check(Set(carriers).count==3 && carriers.count>=4 && !parallel,"all three receive the same ball and a trailing teammate takes over")
     check(passed && dribbled && family.team.isEmpty && family.ball==nil && pets.allSatisfy{$0.toy==nil && $0.goalWindow==nil},"shared soccer completes")
+    family.show(3)
+    pip.toss()
+    let original=pip.toy
+    for _ in 0..<600 {
+        advance()
+        if pip.toy==nil {break}
+    }
+    check(pets[2].toy===original && pets[2].handoffs==1 && pip.toy==nil,"nearby puppy receives Pip’s individual pass")
+    pets[2].clearToy()
     pond.set(false)
     family.social(.tag,manual:true)
     var ran=false

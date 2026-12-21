@@ -458,7 +458,7 @@ final class Elephant {
         body.position.y=1.27-0.33*sit-0.32*sleep+0.04*breath
         body.scale.y=0.96-0.32*sleep+0.04*breath
         tail.eulerAngles.x=0.27+0.08*sin(t*2.7)+0.71*sit
-        head.position.z=0.23-0.47*sit+0.36*sleep+0.10*settle
+        head.position.z=0.65-0.64*sit+0.11*sleep+0.10*settle
         let bounce=(0.5-0.5*cos(2*phase))*run
         let bob=(0.039+0.045*sprint)*bounce
         let sway=0.046*run*sin(phase-0.45)*(1-0.48*sprint)
@@ -955,7 +955,7 @@ final class PetView:SCNView {
         nextStop=last+5
     }
     func clearToy(){
-        runUp=nil;touches=0;windup=0;strikeTime=1
+        handoffs=0;runUp=nil;touches=0;windup=0;strikeTime=1
         toy?.orderOut(nil)
         toy=nil
         goalWindow?.orderOut(nil)
@@ -1053,7 +1053,7 @@ final class PetView:SCNView {
     }
     // Lead the ball with a short backswing, then ease back into the walk.
     var strikeTime:CGFloat=1, strikeSide:CGFloat=1, windup:CGFloat=0
-    var contactDistance:CGFloat { bounds.width*(species==0 ? 0.275:0.25)+Soccer.ball*0.33 }
+    var contactDistance:CGFloat { bounds.width*(species==0 ? 0.345:0.25)+Soccer.ball*0.33 }
     func strike(_ side:CGFloat,_ t:CGFloat){
         strikeTime=t
         strikeSide=side
@@ -1092,7 +1092,36 @@ final class PetView:SCNView {
         tap=0
         windup=0
     }
-    var canShareBall:Bool {runUp==nil && flight>=1 && tap>0.4 && windup==0 && shot<0}
+    private(set) var handoffs=0
+    var justKicked:Bool {toy != nil && tap==0 && touches>0 && shot<0 && handoffs<3}
+
+    // Transfer the actual ball and goal windows. Only the receiver pursues
+    // the rolling ball. The kicker finishes the follow-through in place.
+    func passBall(to receiver:PetView,travel:CGFloat){
+        guard let ball=toy,receiver.toy==nil else {return}
+        receiver.clearToy()
+        receiver.toy=ball
+        receiver.goalWindow=goalWindow
+        receiver.spinner=spinner
+        receiver.kickSide=kickSide
+        receiver.launchX=launchX
+        receiver.ballX=ballX
+        receiver.ballBase=ballBase
+        receiver.flight=1
+        receiver.tap=0
+        receiver.handoffs=handoffs+1
+        // Match the initial speed to the receiver's distance and rolling friction.
+        receiver.roll=sqrt(2*4.1*travel/receiver.bounds.width)
+        receiver.playX=nil
+        receiver.focus=nil
+        receiver.rest=0
+        receiver.nextMatch=receiver.last+Double.random(in:120...240)
+        toy=nil
+        goalWindow=nil
+        spinner=Node()
+        rest=last+1.6
+        if groupX != nil {groupX=panel.frame.midX}
+    }
     func updateBall(_ dt:CGFloat,_ area:NSRect)->CGFloat {
         guard let window=toy else {return 0}
         let w=bounds.width
@@ -1182,6 +1211,7 @@ final class PetView:SCNView {
         // Approach the ball, not the net. A pause after contact lets the
         // striking limb recover before the next stride.
         if shot>=0 {return finish}
+        if handoffs>0 && touches==0 && (ballX-runner)*kickSide<contactDistance && roll>0 {return runner}
         if flight<0.85 || tap<(species==1 ? 0.31:0.19) {return runner}
         return ballX-kickSide*contactDistance
     }
@@ -1321,7 +1351,7 @@ final class PetView:SCNView {
         if playX==nil || distance<3 {pursuing=false}
         else if distance>max(10,w*0.19) {pursuing=true}
         let moving=(playX==nil || pursuing) && canMove && shot<0 && hop>=1.23 && !pressed && meal==0 && distance>2 && (!chasing || flight>0.36)
-        idle = duckGoal != nil || moving || pressed || love>0 || chasing || meal>0 ? 0 : idle+dt
+        idle = (playX != nil && interest == .ball) || duckGoal != nil || moving || pressed || love>0 || chasing || meal>0 ? 0 : idle+dt
         var nap=dozing || action == .sleep || (groupX==nil && action == .auto && idle>28)
         if species==0 && !nap && groupX==nil && !dragging && meal==0 && !chasing && !playing {
             family.meadow.pond.beginWake()
@@ -1377,7 +1407,8 @@ final class PetView:SCNView {
         // A pause is a glance over the shoulder, not a change of heading.
         let watching = !running && !nap && napTime==0 && wakeTime==0 && meal==0 &&
             groupX==nil && !playing && !chasing && hop>=1.23 && !pressed
-        let idleYaw:CGFloat=chasing ? kickSide*1.15:(watching ? yaw:0.24*asleep)
+        let watchingBall=playX != nil && interest == .ball
+        let idleYaw:CGFloat=chasing ? kickSide*1.15:watchingBall ? (playLook<0 ? -1.06:1.06):(watching ? yaw:0.24*asleep)
         let target:CGFloat=shower != nil ? -1.32:groupX != nil && !running && !chasing ? watch : hop<1.23 ? yaw : shot>=0 ? kickSide*1.15*(1-ease((shot-0.51)/0.37)) : turning ? 0.85*yaw : (running ? 1.18*direction : idleYaw)
         let face=visitor.map{ease(($0.age-6.6)/1.3)*(1-ease(($0.age-11.6)/1.15))} ?? 0
         let puzzled=visitor.map{ease(($0.age-11.35)/1.2)*(1-ease(($0.age-15.45)/0.60))} ?? 0
