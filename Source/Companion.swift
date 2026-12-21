@@ -75,6 +75,7 @@ final class Companion {
             previous=point
         }
     }
+    var playBow:CGFloat=0,ballFocus:CGFloat=0
     var leap:CGFloat=0
     var pillow:CGFloat=0
     var nose:V {snout.convertPosition(V(),to:nil)}
@@ -234,6 +235,7 @@ final class Companion {
         let cycle=2*CGFloat.pi*phase
         let bob=run*(cat ? 0.025+0.057*sprint:0.039+0.062*sprint)*(1-cos(2*cycle-0.5))
         wag+=dt*(cat ? 1.83+0.89*run:3.46+2.63*run)
+        wag+=dt*ballFocus*(cat ? 0.7:4.6)
         let breath=sin(t*2.13)
         let low=ease(sleep/0.84)
         let chin=ease((sleep-0.19)/0.81)
@@ -267,6 +269,12 @@ final class Companion {
             body.position.x-=0.21*pillow
             body.eulerAngles.x-=0.23*pillow
         }
+        body.position.y-=playBow*(cat ? 0.22:0.09)
+        body.eulerAngles.x+=playBow*(cat ? 0.09:0.24)
+        head.position.y-=playBow*(cat ? 0.32:0.4)
+        head.position.z+=playBow*0.14
+        head.eulerAngles.x+=0.17*ballFocus
+        tail.eulerAngles.x+=playBow*0.26
         // Front paws slide forward while the hindquarters rise.
         body.eulerAngles.x+=reach*(cat ? 0.165:0.32)
         body.position.y+=reach*(cat ? 0.102:-0.085)
@@ -305,7 +313,7 @@ final class Companion {
             let height:CGFloat=rear ? 1-0.81*(1-cos(fold)) : 0.273+0.727*cos(fold)
             let extend:CGFloat=rear ? -0.28*low:0.188*low
             let spread:CGFloat=rear ? 0.196*sit:0.081*low
-            let bow:CGFloat=rear ? 0:reach*(cat ? 0.53:0.73)
+            let bow:CGFloat=rear ? 0:reach*(cat ? 0.53:0.73)+playBow*(cat ? 0.36:0.58)
             leg.scale.z=1-0.36*low
             leg.eulerAngles=V(-fold-bow,rear ? s*0.47*sit:0,0)
             leg.position=V(s*(0.382+spread),height+0.84*(cos(bow)-1),hip+extend-0.19*bow)

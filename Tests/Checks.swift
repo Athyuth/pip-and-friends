@@ -191,6 +191,18 @@ func runChecks(){
     let weights=pip.pet.root.childNodes.compactMap{$0.skinner?.boneWeights}.first
     check(weights?.dataOffset==0 && weights?.dataStride==16 && weights?.componentsPerVector==4,
           "Pip uses four packed bone weights per vertex")
+    for frame in 0...40 {
+        let t=CGFloat(frame)/40
+        pip.pet.pose(0,0,0,1.15,0,false)
+        pip.pet.bendNose()
+        pip.pet.sweepBall(1,t,1-t,t)
+        var last=V()
+        for (i,length) in [hypot(0.19,0.81),hypot(0.39,0.525),hypot(0.17,0.495)].enumerated() {
+            let a=pip.pet.joints[8+i].position
+            precondition(abs(hypot(a.x-last.x,hypot(a.y-last.y,a.z-last.z))-CGFloat(length))<0.001)
+            last=a
+        }
+    }
     pip.panel.setFrameOrigin(CGPoint(x:area.maxX-pip.bounds.width,y:area.minY))
     pip.toss()
     check(pip.kickSide<0,"hidden pond permits a left goal")
@@ -224,16 +236,37 @@ func runChecks(){
         }
         check(hit && p.toy==nil && p.goalWindow==nil,"pet \(p.species) scores and cleans up")
     }
+    for p in pets {
+        family.show(p.species)
+        p.panel.setFrameOrigin(CGPoint(x:area.midX-p.bounds.width/2,y:area.minY))
+        p.toss()
+        var touches=0,paused=false,leapt=false
+        var previous=p.tap
+        for _ in 0..<3600 {
+            advance()
+            if p.tap<previous {
+                touches+=1
+                let gap=(p.ballX-p.panel.frame.midX)*p.kickSide-p.contactDistance
+                precondition(abs(gap)<4)
+            }
+            previous=p.tap
+            if touches>0 && p.tap<0.18 && abs(p.velocity)<0.1 {paused=true}
+            if let c=p.companion,c.leap>0.3 {leapt=true}
+            if p.toy==nil {break}
+        }
+        check(touches>=2 && paused && p.toy==nil && (p.species==0 || leapt),"pet \(p.species) pauses and makes repeated contacts before scoring")
+    }
     family.show(3)
     family.start(manual:true)
     check(family.side>0,"group soccer aims away from the pond")
-    var passed=false
+    var passed=false,dribbled=false
     for _ in 0..<2700 {
         advance()
         if family.stage==1 && family.ball != nil {passed=true}
+        if family.stage==2 && pets.contains(where:{$0.toy != nil && $0.tap<0.2}) {dribbled=true}
         if family.team.isEmpty {break}
     }
-    check(passed && family.team.isEmpty && family.ball==nil,"shared soccer completes")
+    check(passed && dribbled && family.team.isEmpty && family.ball==nil && pets.allSatisfy{$0.toy==nil && $0.goalWindow==nil},"shared soccer completes")
     pond.set(false)
     family.social(.tag,manual:true)
     var ran=false

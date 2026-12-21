@@ -261,36 +261,42 @@ final class Elephant {
             joints[i].position.z=[0.81,1.335,1.83][i-8]+lift*u*0.18
         }
     }
+    // The skinner stores all three controls relative to the head. Rebuild
+    // the chain from rotated rest segments so reaching never stretches it.
+    func curlTrunk(_ weight:CGFloat=0,_ middle:CGFloat=0,_ end:CGFloat=0,_ tip:CGFloat=0){
+        let rest=[V(0,-0.19,0.81),V(0,-0.39,0.525),V(0,-0.17,0.495)]
+        let angles:[CGFloat]=[0,middle,end]
+        var prior=V(),position=V()
+        for i in 0..<3 {
+            let bone=joints[8+i]
+            let raw=bone.position
+            let r=rest[i],angle=angles[i]
+            let target=V(0,r.y*cos(angle)-r.z*sin(angle),r.z*cos(angle)+r.y*sin(angle))
+            let segment=V(raw.x-prior.x,raw.y-prior.y,raw.z-prior.z)
+            var delta=V(segment.x*(1-weight),segment.y*(1-weight)+target.y*weight,segment.z*(1-weight)+target.z*weight)
+            let factor=hypot(r.y,r.z)/max(0.001,hypot(delta.x,hypot(delta.y,delta.z)))
+            delta=V(delta.x*factor,delta.y*factor,delta.z*factor)
+            position=V(position.x+delta.x,position.y+delta.y,position.z+delta.z)
+            bone.position=position
+            prior=raw
+            if weight==0 {continue}
+            let pitch=[middle*0.35,(middle+end)*0.5,tip][i]
+            let rotation=simd_quatf(angle:Float(pitch),axis:SIMD3(1,0,0))
+            bone.simdOrientation=simd_slerp(bone.simdOrientation,rotation,Float(weight))
+        }
+    }
     func sprayPose(_ age:CGFloat){
         let blend=ease(age/0.58)*(1-ease((age-3.65)/0.9))
         let lift=ease((age-0.76)/0.54)
-        head.eulerAngles.x+=blend*(0.29-0.48*lift)
-        let wave=sin(age*6)*lift
-        let targets=[V(0,1.77+0.38*lift,0.95),V(0,0.89+0.86*lift,1.34),
-                     V(0,0.18+1.95*lift+0.12*wave,1.91)]
-        for i in 0..<3 {
-            let bone=joints[8+i]
-            let a=bone.position
-            let b=head.convertPosition(targets[i],from:root)
-            bone.position=V(a.x+(b.x-a.x)*blend,a.y+(b.y-a.y)*blend,a.z+(b.z-a.z)*blend)
-            bone.eulerAngles.x+=blend*(0.3-lift*CGFloat(i)*0.58)
-        }
+        head.position.y-=0.32*blend*(1-lift)
+        head.eulerAngles.x+=blend*(0.52-0.71*lift)
+        curlTrunk(blend,0.38-0.32*lift,0.48-0.58*lift,1.26-1.54*lift+0.08*sin(age*6)*lift)
     }
     func sweepBall(_ side:CGFloat,_ weight:CGFloat,_ lift:CGFloat,_ follow:CGFloat){
-        head.eulerAngles.x+=0.17*weight
-        head.eulerAngles.y+=0.18*side*weight
-        let reach=1.93-0.38*lift+0.17*follow
-        let drop=0.53+0.57*lift+0.20*follow
-        let targets=[V(0,1.77,1.04),V(-side*0.12,0.96+lift*0.24,1.43),V(side*(0.19+0.24*follow),drop,reach)]
-        for i in 0..<3 {
-            let bone=joints[8+i]
-            let a=bone.position
-            let b=head.convertPosition(targets[i],from:root)
-            bone.position=V(a.x+(b.x-a.x)*weight,a.y+(b.y-a.y)*weight,a.z+(b.z-a.z)*weight)
-            let pitch:Float=[0.17,0.54,1.12][i]
-            let q=simd_quatf(angle:pitch,axis:SIMD3(1,0,0))
-            bone.simdOrientation=simd_slerp(bone.simdOrientation,q,Float(weight))
-        }
+        head.position.y-=0.17*weight
+        head.eulerAngles.x+=(0.39-0.14*follow)*weight
+        head.eulerAngles.y+=side*(0.13-0.27*lift+0.09*follow)*weight
+        curlTrunk(weight,0.30+0.2*lift-0.17*follow,0.41+0.34*lift-0.22*follow,1.04+0.22*lift-0.36*follow)
     }
     func embrace(_ u:CGFloat){
         // The three trunk controls are head-relative. Aim them in shared scene coordinates.
@@ -922,7 +928,7 @@ final class PetView:SCNView {
         nextStop=last+5
     }
     func clearToy(){
-        windup=0;strikeTime=1
+        runUp=nil;touches=0;windup=0;strikeTime=1
         toy?.orderOut(nil)
         toy=nil
         goalWindow?.orderOut(nil)
@@ -1020,7 +1026,7 @@ final class PetView:SCNView {
     }
     // Lead the ball with a short backswing, then ease back into the walk.
     var strikeTime:CGFloat=1, strikeSide:CGFloat=1, windup:CGFloat=0
-    var contactDistance:CGFloat { bounds.width*(species==0 ? 0.40:0.218)+Soccer.ball*0.33 }
+    var contactDistance:CGFloat { bounds.width*(species==0 ? 0.275:0.25)+Soccer.ball*0.33 }
     func strike(_ side:CGFloat,_ t:CGFloat){
         strikeTime=t
         strikeSide=side
@@ -1037,6 +1043,29 @@ final class PetView:SCNView {
             pet.sweepBall(strikeSide,weight,lift,follow)
         }
     }
+    private var touches=0
+    // Speeds are in pet widths per second. Let the ball roll clear before
+    // the next approach, with a longer stalking beat before a kitten pounce.
+    var ballPace:CGFloat {
+        switch species {
+        case 0:return 0.78
+        case 1:return touches%2==1 ? 0.62+1.08*ease((tap-0.52)/0.36):1.43
+        default:return 1.08+0.56*ease((tap-0.15)/0.32)
+        }
+    }
+    func nudge(by player:PetView){
+        touches+=1
+        let speed:CGFloat
+        switch player.species {
+        case 0:speed=touches%2==0 ? 2.75:2.38
+        case 1:speed=touches%2==0 ? 3.52:2.65
+        default:speed=touches%2==0 ? 3.32:4.08
+        }
+        roll=speed*sqrt(player.bounds.width/bounds.width)
+        tap=0
+        windup=0
+    }
+    var canShareBall:Bool {runUp==nil && flight>=1 && tap>0.4 && windup==0 && shot<0}
     func updateBall(_ dt:CGFloat,_ area:NSRect)->CGFloat {
         guard let window=toy else {return 0}
         let w=bounds.width
@@ -1063,12 +1092,22 @@ final class PetView:SCNView {
             }
             return start
         }
-        if shot<0 && remaining<3 && flight>=1 && dt>0 {
+        let gap=(ballX-runner)*kickSide-contactDistance
+        let touching=windup>0 || abs(gap)<3
+        if shot<0 && flight>=1 && dt>0 && touching && tap>0.35 &&
+            seated<0.12 && yaw*kickSide>0.78 && (roll<0.15 || remaining<3) {
+            let duration:CGFloat=species==0 ? 0.32:species==1 ? 0.18:0.22
             windup+=dt
-            strike(kickSide,windup-0.23)
-            if windup>=0.23 {
-                shot=0
-                shotFrom=ballX
+            strike(kickSide,windup-duration)
+            if windup>=duration {
+                if remaining<3 {
+                    shot=0
+                    shotFrom=ballX
+                } else {
+                    nudge(by:self)
+                    // Keep the contact frame visible before the ball rolls away.
+                    return runner
+                }
             }
         }
         if shot>=0 {
@@ -1097,21 +1136,12 @@ final class PetView:SCNView {
             ballX=launchX+kickSide*w*1.29*flight*(2-flight)
             height=(1-flight)*(0.34+1.68*flight)
         } else {
-            // Each touch sends the ball ahead. Rolling friction lets Pip catch up again.
-            let gap=(ballX-runner)*kickSide-contactDistance
-            let closing=max(0,velocity*kickSide-roll)*w
-            if windup==0 && tap>0.33 && remaining>4 && closing>0.12*w {
-                let until=gap/closing
-                if until<0.24 {strike(kickSide,min(0,-until))}
-                if gap<=max(0.8,closing*dt) {
-                    roll=species==1 ? 2.96:2.78
-                    tap=0
-                }
-            }
             tap+=dt
+            let before=roll
             roll=max(0,roll-4.1*dt)
-            ballX+=kickSide*w*roll*dt
-            height=0.105*sin(.pi*min(1,tap/0.32))
+            ballX+=kickSide*w*(before+roll)*0.5*dt
+            let bounce:CGFloat=species==0 ? 0.035:species==1 ? 0.09:0.15
+            height=bounce*sin(.pi*min(1,tap/0.32))
         }
         // Keep the last dribble outside the net until the shot starts.
         if shot<0 {
@@ -1122,7 +1152,11 @@ final class PetView:SCNView {
         let groundY=ground(at:ballX,area)
         ballBase += (groundY-ballBase)*(1-exp(-dt*11))
         placeBall(window,ballX,ballBase+(shot>=0 ? 100:w)*height)
-        return finish
+        // Approach the ball, not the net. A pause after contact lets the
+        // striking limb recover before the next stride.
+        if shot>=0 {return finish}
+        if flight<0.85 || tap<(species==1 ? 0.31:0.19) {return runner}
+        return ballX-kickSide*contactDistance
     }
     var dock=CGRect.null
     var hop:CGFloat=2, hopOrigin:CGFloat=0, hopTarget:CGFloat=0
@@ -1297,7 +1331,7 @@ final class PetView:SCNView {
         let edge=direction>0 ? r.maxX-w-p.x : p.x-r.minX
         if !tracking && !playing && edge<1.5 { direction *= -1 }
         let room=tracking ? distance : max(0,edge)
-        var pace:CGFloat=chasing ? 1.98 : action == .run ? 1.42 : (tracking ? 0.46+0.96*ease((distance/w-0.40)/1.65) : 0.46)
+        var pace:CGFloat=chasing ? ballPace : action == .run ? 1.42 : (tracking ? 0.46+0.96*ease((distance/w-0.40)/1.65) : 0.46)
         if let b=visitor {
             let t=b.age
             pace=0.48*(1-ease((t-1.1)/0.65))+(0.72+0.2*sin(t*2.3))*ease((t-2.45)/0.85)*(1-ease((t-5.9)/0.85))
@@ -1317,7 +1351,7 @@ final class PetView:SCNView {
         let watching = !running && !nap && napTime==0 && wakeTime==0 && meal==0 &&
             groupX==nil && !playing && !chasing && hop>=1.23 && !pressed
         let idleYaw:CGFloat=chasing ? kickSide*1.15:(watching ? yaw:0.24*asleep)
-        let target:CGFloat=shower != nil ? -1.32:groupX != nil && !running ? watch : hop<1.23 ? yaw : shot>=0 ? kickSide*1.15*(1-ease((shot-0.51)/0.37)) : turning ? 0.85*yaw : (running ? 1.18*direction : idleYaw)
+        let target:CGFloat=shower != nil ? -1.32:groupX != nil && !running && !chasing ? watch : hop<1.23 ? yaw : shot>=0 ? kickSide*1.15*(1-ease((shot-0.51)/0.37)) : turning ? 0.85*yaw : (running ? 1.18*direction : idleYaw)
         let face=visitor.map{ease(($0.age-6.6)/1.3)*(1-ease(($0.age-11.6)/1.15))} ?? 0
         let puzzled=visitor.map{ease(($0.age-11.35)/1.2)*(1-ease(($0.age-15.45)/0.60))} ?? 0
         let error=yaw-((target+(direction*0.82-target)*face)*(1-puzzled))
@@ -1397,7 +1431,11 @@ final class PetView:SCNView {
             jumpAge=0
             nextLeap=now+(excited ? Double.random(in:1.2...2.2):Double.random(in:6...15))
         }
-        let leap=pow(sin(.pi*min(1,jumpAge/0.49)),2)
+        let playingBall=chasing && shot<0 && hop>=1.23 && seated<0.1 && runUp==nil
+        let bound=playingBall && species>0 && touches>0 && (species==2 || touches%2==1)
+        let launch:CGFloat=species==1 ? 0.54:0.29
+        let arc=bound ? pow(sin(.pi*ease((tap-launch)/0.42)),2):0
+        let leap=max(pow(sin(.pi*min(1,jumpAge/0.49)),2),arc*(species==1 ? 0.83:0.5))
         pet.root.position.y+=0.38*leap
         pet.shadow.opacity*=1-0.7*leap
         let attention=1-exp(-dt*7)
@@ -1477,11 +1515,18 @@ final class PetView:SCNView {
             pet.head.position.z+=0.38*duckLean
             pet.body.position.z-=0.18*duckLean
         }
-        if species==0 {pet.bendNose();pet.wakePose(reach,yawn)}
+        if species==0 {
+            pet.bendNose()
+            pet.wakePose(reach,yawn)
+            pet.curlTrunk()
+        }
         if let age=shower {pet.sprayPose(age)}
         if snuggle>0 && species==0 {pet.embrace(snuggle)}
         if let other=companion {
             other.leap=leap
+            let ready=bound ? ease((tap-0.08)/0.17)*(1-ease((tap-launch+0.1)/0.18)):0
+            other.playBow=ready
+            other.ballFocus=playingBall ? 1:0
             other.pillow=snuggle
             other.reach=reach;other.yawn=yawn
             let jump=max(0,pet.root.position.y-(0.039+0.045*sprint)*(0.5-0.5*cos(2*phase))*run-0.18*asleep)

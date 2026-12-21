@@ -237,6 +237,7 @@ final class Family {
     }
     func finish(){
         shareScene(false)
+        if let ball=ball {for p in team where p.toy===ball {p.clearToy()}}
         ball?.orderOut(nil)
         ball=nil
         for (i,p) in team.enumerated(){
@@ -464,7 +465,7 @@ final class Family {
         guard let area=(team[0].panel.screen ?? NSScreen.main)?.visibleFrame else {finish();return}
         let w=team.map{$0.bounds.width}.max()!
         let size=Soccer.ball
-        let ready=(stage==0 || stage==2) && gathered
+        let ready=stage==0 && gathered
         if stage==0 {
             if age>40 {finish();return}
             guard ready else {return}
@@ -499,23 +500,31 @@ final class Family {
             }
             if age>=8.52 {
                 stage=2;age=0
-                let end=side>0 ? area.maxX-w*1.12:area.minX+w*1.12
-                let gap=min(w*1.13,area.width*0.24)
-                for (i,p) in team.enumerated(){
-                    p.groupX=end-side*gap*CGFloat(side>0 ? 2-i:i)
-                    p.watch=side*1.1;p.bounce=0
-                }
+                // Hand the same ball to the receiver for a real final dribble.
+                let leader=team[route.last!]
+                leader.clearToy()
+                leader.toy=ball
+                leader.spinner=first.spinner
+                leader.kickSide=side
+                leader.flight=1
+                leader.ballX=passX
+                leader.launchX=passX
+                leader.ballBase=passBase
+                leader.tap=1
+                leader.roll=0
+                leader.pitch(area)
+                leader.groupX=leader.panel.frame.midX
             }
         } else if stage==2 {
             let leader=team[route.last!]
-            let end=leader.groupX!+side*leader.contactDistance
-            let x=passX+(end-passX)*ease(age/1.65)
-            let ground=leader.ground(at:x,area)
-            passBase+=(ground-passBase)*(1-exp(-dt*9))
-            first.placeBall(ball,x,passBase+w*0.34*abs(sin(age*6))*exp(-age*1.3))
-            first.spinner.eulerAngles.z = -x/size*2
-            if (ready && age>1.65) || age>18 {
-                for p in team {p.love=1;p.watch=0}
+            for (i,p) in team.enumerated() where p !== leader {
+                let gap=min(w*1.13,area.width*0.24)
+                p.groupX=leader.panel.frame.midX-side*gap*CGFloat(side>0 ? 2-i:i)
+                p.watch=side*1.1
+                p.socialSpeed=p.species==0 ? 0.78:p.species==1 ? 1.22:1.36
+            }
+            if leader.toy==nil {
+                for p in team {p.groupX=p.panel.frame.midX;p.love=1;p.watch=0}
                 stage=3;age=0
             }
         } else if age>1.2 {finish()}
@@ -626,8 +635,7 @@ extension Family {
                 if sight.kind != .ball && p.jumpAge>0.75 && abs(dx)<w*0.63 && p.last>p.nextLeap && p.seated<0.1 && p.hop>=1.23 {
                     p.jumpAge=0;p.nextLeap=p.last+1.5
                 }
-                if sight.kind == .ball,let host=sight.host,host.flight>=1,host.tap>0.4,
-                   host.windup==0,p.hop>=1.23,p.seated<0.1,
+                if sight.kind == .ball,let host=sight.host,host.canShareBall,p.hop>=1.23,p.seated<0.1,
                    abs(dx)>p.contactDistance*0.65,
                    p.yaw*dx>abs(dx)*0.65,abs(p.panel.frame.minY-host.ballBase)<12 {
                     let side:CGFloat=dx>0 ? 1:-1
@@ -636,7 +644,7 @@ extension Family {
                     if closing>0 && gap<closing*0.24 {
                         p.strike(side,min(0,-gap/closing))
                         if gap<=max(1,closing*dt) {
-                            host.roll=2.65;host.tap=0
+                            host.nudge(by:p)
                         }
                     }
                 }
