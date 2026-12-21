@@ -191,17 +191,20 @@ func runChecks(){
     let weights=pip.pet.root.childNodes.compactMap{$0.skinner?.boneWeights}.first
     check(weights?.dataOffset==0 && weights?.dataStride==16 && weights?.componentsPerVector==4,
           "Pip uses four packed bone weights per vertex")
-    for frame in 0...40 {
-        let t=CGFloat(frame)/40
-        pip.pet.pose(0,0,0,1.15,0,false)
-        pip.pet.bendNose()
-        pip.pet.sweepBall(1,t,1-t,t)
+    func verifyTrunkLengths(){
         var last=V()
         for (i,length) in [hypot(0.19,0.81),hypot(0.39,0.525),hypot(0.17,0.495)].enumerated() {
             let a=pip.pet.joints[8+i].position
             precondition(abs(hypot(a.x-last.x,hypot(a.y-last.y,a.z-last.z))-CGFloat(length))<0.001)
             last=a
         }
+    }
+    for frame in 0...40 {
+        let t=CGFloat(frame)/40
+        pip.pet.pose(0,0,0,1.15,0,false)
+        pip.pet.bendNose()
+        pip.pet.sweepBall(1,t,1-t,t)
+        verifyTrunkLengths()
     }
     pip.panel.setFrameOrigin(CGPoint(x:area.maxX-pip.bounds.width,y:area.minY))
     pip.toss()
@@ -303,7 +306,7 @@ func runChecks(){
     }
     family.social(.nap,manual:true)
     family.napLength=20
-    var nested=false,joined=false
+    var nested=false,joined=false,hugged=false,released=false
     var stages=[Int]()
     var slid=false,landed=false
     var leader:CGFloat?
@@ -320,10 +323,14 @@ func runChecks(){
         }
         if family.nest != nil {
             nested=true
+            if pip.snuggle>0 {verifyTrunkLengths()}
+            if pip.snuggle==1 {hugged=true}
+            if hugged && pip.snuggle==0 {released=true}
             if pond.sleepers==3 {joined=true}
         }
         if family.team.isEmpty {break}
     }
+    check(hugged && released,"Pip wraps and releases the kitten without stretching his trunk")
     check(stages.suffix(3)==[2,1,0] && slid && landed && !pond.sliding,"sequential wake, trunk slide and hop")
     check(joined && !pond.nesting && pond.sleepers==0,"ducklings join and leave the group nap")
     check(pond.escorting,"Pip takes over after the wake-up")

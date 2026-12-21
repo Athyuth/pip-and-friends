@@ -298,23 +298,20 @@ final class Elephant {
         head.eulerAngles.y+=side*(0.13-0.27*lift+0.09*follow)*weight
         curlTrunk(weight,0.30+0.2*lift-0.17*follow,0.41+0.34*lift-0.22*follow,1.04+0.22*lift-0.36*follow)
     }
-    func embrace(_ u:CGFloat){
-        // The three trunk controls are head-relative. Aim them in shared scene coordinates.
-        head.eulerAngles.z-=0.21*u
-        head.eulerAngles.y-=0.26*u
-        let arc=sin(.pi*u)
-        let targets=[V(-0.29,1.795,1.01),V(-0.93,1.30,1.69),V(-1.56,0.708,2.27)]
-        for i in 0..<3 {
-            let bone=joints[8+i]
-            let target=head.convertPosition(targets[i],from:nil)
-            let a=bone.position
-            let delay=CGFloat(i)*0.10
-            let f=ease((u-delay)/(1-delay))
-            bone.position=V(a.x+(target.x-a.x)*f-arc*CGFloat(i)*0.11,a.y+(target.y-a.y)*f+arc*CGFloat(i)*0.084,a.z+(target.z-a.z)*f)
-            let rest=bone.simdOrientation
-            let q=simd_quatf(angle:[-0.24,-0.62,-0.85][i],axis:SIMD3(0,1,0))*simd_quatf(angle:[0.13,0.36,0.89][i],axis:SIMD3(1,0,0))*simd_quatf(angle:[0,0.19,-1.79][i],axis:SIMD3(0,0,1))
-            bone.simdOrientation=simd_slerp(rest,q,Float(f))
-        }
+    func embrace(_ u:CGFloat,_ nest:Node){
+        // Lean toward the kitten in scene space, even when Pip turns for the ducks.
+        let lean=ease(u/0.82)
+        let anchor=nest.position
+        let chin=root.convertPosition(V(anchor.x+0.33,1.64,anchor.z-0.81),from:nil)
+        let a=head.position
+        head.position=V(a.x+(chin.x-a.x)*lean,a.y+(chin.y-a.y)*lean,a.z+(chin.z-a.z)*lean)
+        let facing=simd_quatf(angle:-0.82,axis:SIMD3(0,1,0))*simd_quatf(angle:0.28,axis:SIMD3(1,0,0))
+        head.simdOrientation=simd_slerp(head.simdOrientation,root.simdWorldOrientation.inverse*facing,Float(lean))
+        let tuck=ease((u-0.18)/0.82)
+        curlTrunk(tuck,0.06,0.48,0.96)
+        let tip=joints[10]
+        let turn=simd_quatf(angle:-1.7*Float(ease((u-0.44)/0.56)),axis:SIMD3(0,0,1))
+        tip.simdOrientation=tip.simdOrientation*turn
     }
     lazy var mouth=Yawn(head,-0.356,0.975,0.17)
     func wakePose(_ reach:CGFloat,_ yawn:CGFloat){
@@ -1521,7 +1518,7 @@ final class PetView:SCNView {
             pet.curlTrunk()
         }
         if let age=shower {pet.sprayPose(age)}
-        if snuggle>0 && species==0 {pet.embrace(snuggle)}
+        if snuggle>0 && species==0,let nest=family.nest {pet.embrace(snuggle,nest)}
         if let other=companion {
             other.leap=leap
             let ready=bound ? ease((tap-0.08)/0.17)*(1-ease((tap-launch+0.1)/0.18)):0
