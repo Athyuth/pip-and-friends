@@ -488,8 +488,8 @@ final class Pond {
                 let w=p.bounds.width/scale
                 let middle=count/2
                 let side:CGFloat=i<middle ? -1:1
-                let room:CGFloat=p.groupX==nil ? 0.34:0.46
-                let offset=i==middle ? 0.226*w:side*(room*w+7+CGFloat(abs(i-middle)-1)*23)
+                let room:CGFloat=p.bellyRest>0.5 ? 0.415:0.46
+                let offset=i==middle ? (p.bellyRest>0.5 ? 0.17:0.226)*w:side*(room*w+7+CGFloat(abs(i-middle)-1)*23)
                 let target=max(-96+j*22,min(end-CGFloat(count-1-i)*22,center+offset))
                 let gather=ease(1-abs(distance-goal)/115)
                 x+=(target-x)*gather

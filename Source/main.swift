@@ -298,6 +298,35 @@ final class Elephant {
         head.eulerAngles.y+=side*(0.13-0.27*lift+0.09*follow)*weight
         curlTrunk(weight,0.30+0.2*lift-0.17*follow,0.41+0.34*lift-0.22*follow,1.04+0.22*lift-0.36*follow)
     }
+    func lieDown(_ amount:CGFloat,_ time:CGFloat){
+        let settle=ease(amount)
+        let nod=ease((amount-0.15)/0.85)
+        let breath=sin(time*1.77)
+        root.eulerAngles.y+=(-1.02-root.eulerAngles.y)*settle
+        body.position.z-=0.18*settle
+        body.position.y+=(0.82+0.023*breath-body.position.y)*settle
+        body.scale.y+=(0.83+0.02*breath-body.scale.y)*settle
+        head.position.z+=(0.89-head.position.z)*nod
+        head.position.y+=(1.11+0.016*breath-head.position.y)*nod
+        head.eulerAngles.x+=(0.24-head.eulerAngles.x)*nod
+        head.eulerAngles.y+=(0.22-head.eulerAngles.y)*nod
+        head.eulerAngles.z+=(0.10-head.eulerAngles.z)*nod
+        for (i,leg) in legs.enumerated(){
+            let rear=i%2==0
+            let side:CGFloat=i<2 ? -1:1
+            let fold:CGFloat=rear ? 1.19:-1.06
+            leg.eulerAngles.x+=(fold-leg.eulerAngles.x)*settle
+            leg.eulerAngles.y+=(side*(rear ? -0.35:0.18)-leg.eulerAngles.y)*settle
+            leg.position.y+=(0.39-leg.position.y)*settle
+            leg.position.y+=max(0,0.8*cos(leg.eulerAngles.x)-leg.position.y+0.20)
+            if rear {leg.position.y-=0.18*settle}
+            leg.position.x+=(side*(rear ? 0.46:0.60)-leg.position.x)*settle
+            leg.position.z+=((rear ? -0.76:0.43)-leg.position.z)*settle
+        }
+        for (i,ear) in ears.enumerated(){
+            ear.eulerAngles.z+=(i==0 ? -1:1)*0.25*nod
+        }
+    }
     func embrace(_ u:CGFloat,_ nest:Node){
         // Lean toward the kitten in scene space, even when Pip turns for the ducks.
         let lean=ease(u/0.82)
@@ -854,6 +883,7 @@ final class PetView:SCNView {
     var companion:Companion?
     var duckGoal:CGFloat?
     var duckLean:CGFloat=0
+    var bellyRest:CGFloat=0
     var shower:CGFloat?
     var playX:CGFloat?
     var playSide:CGFloat=1,lookYaw:CGFloat=0,lookPitch:CGFloat=0,trunkLift:CGFloat=0
@@ -1505,7 +1535,10 @@ final class PetView:SCNView {
 
         }
         if species==0 {
-            let tuck:CGFloat=family.meadow.pond.nesting && family.meadow.pond.enabled ? asleep:0
+            let prone:CGFloat=family.hugging ? 0:asleep
+            bellyRest+=(prone-bellyRest)*(1-exp(-poseTime*10))
+            if bellyRest<0.001 {bellyRest=0}
+            let tuck:CGFloat=family.hugging && family.meadow.pond.nesting && family.meadow.pond.enabled ? asleep:0
             duckLean+=(tuck-duckLean)*(1-exp(-poseTime*4))
             pet.root.eulerAngles.y+=(-1.055-yaw)*duckLean
             pet.head.eulerAngles.y+=0.33*duckLean
@@ -1513,9 +1546,16 @@ final class PetView:SCNView {
             pet.body.position.z-=0.18*duckLean
         }
         if species==0 {
+            if bellyRest>0 {pet.lieDown(bellyRest,now)}
             pet.bendNose()
             pet.wakePose(reach,yawn)
-            pet.curlTrunk()
+            if bellyRest>0 {
+                for i in 0..<4 {
+                    let foot=pet.joints[13+i]
+                    foot.eulerAngles.x+=(i%2==0 ? -0.4:0.42)*ease(bellyRest)
+                }
+            }
+            pet.curlTrunk(ease(bellyRest),0.12,-0.22,-0.58)
         }
         if let age=shower {pet.sprayPose(age)}
         if snuggle>0 && species==0,let nest=family.nest {pet.embrace(snuggle,nest)}

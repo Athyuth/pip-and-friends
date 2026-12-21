@@ -137,6 +137,7 @@ final class Family {
     var activity=Activity.soccer
     var upcoming=Activity.tag
     var napLength:CGFloat=0
+    private(set) var hugging=false
     var runs=0
     var stage=0
     var passX:CGFloat=0,passBase:CGFloat=0
@@ -236,6 +237,7 @@ final class Family {
         SCNTransaction.commit()
     }
     func finish(){
+        hugging=false
         shareScene(false)
         if let ball=ball {for p in team where p.toy===ball {p.clearToy()}}
         ball?.orderOut(nil)
@@ -364,8 +366,11 @@ final class Family {
             // Choose a patch of ground where all three can rest at the same height.
             let w=pets[0].bounds.width
             let median=team.map{$0.panel.frame.midX}.sorted()[1]
-            let offsets:[CGFloat]=[0,-0.244*w,0.286*w]
-            let centers=stride(from:area.minX+w*0.75,through:area.maxX-w*0.75,by:12).filter{ x in
+            // The Cuddle button is explicit. Choose an arrangement once per automatic nap.
+            hugging=manual || Int.random(in:0..<3)==0
+            let offsets:[CGFloat]=hugging ? [0,-0.244*w,0.286*w]:[0,-0.67*w,0.69*w]
+            let margin=w*(hugging ? 0.75:1.02)
+            let centers=stride(from:area.minX+margin,through:area.maxX-margin,by:12).filter{ x in
                 let heights=team.enumerated().map{ $0.element.ground(at:x+offsets[$0.offset],area) }
                 return heights.max()!-heights.min()!<2
             }
@@ -442,10 +447,10 @@ final class Family {
             p.watch=([0,0.74,-0.69][i]+[0.045,0.34,-0.17][i]*tuck)*(1-ease(wake/1.5))
         }
         if age>=napLength+3.45 {meadow.pond.beginWake()}
-        shareScene(age>3.4 && age<napLength+3.3)
+        shareScene(hugging && age>3.4 && age<napLength+3.3)
         // Wait for the kitten to curl up. Release her before anyone stands.
-        pets[0].snuggle=ease((age-4.3)/2.67)*(1-ease((age-napLength-1.39)/1.8))
-        pets[2].snuggle=ease((age-2.1)/2.21)*(1-ease((age-napLength+0.84)/1.13))
+        pets[0].snuggle=hugging ? ease((age-4.3)/2.67)*(1-ease((age-napLength-1.39)/1.8)):0
+        pets[2].snuggle=hugging ? ease((age-2.1)/2.21)*(1-ease((age-napLength+0.84)/1.13)):0
         if age>napLength+10.4 {finish()}
     }
     func avoidCrowding(){

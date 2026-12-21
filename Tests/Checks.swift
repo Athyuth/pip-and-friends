@@ -286,6 +286,8 @@ func runChecks(){
     }
     frames(320)
     check(pets.allSatisfy{$0.asleep>=1},"all pets settle to sleep")
+    check(pip.bellyRest>0.95 && pip.pet.head.position.y<1.2 && pip.pet.legs[0].eulerAngles.x>1,"Pip settles belly down with his hind legs back")
+    verifyTrunkLengths()
     let oldPhase=pets[1].companion!.t
     frames(60)
     let elapsed=pets[1].companion!.t-oldPhase
@@ -305,6 +307,7 @@ func runChecks(){
         p.panel.setFrameOrigin(CGPoint(x:x-p.bounds.width/2,y:area.minY))
     }
     family.social(.nap,manual:true)
+    check(family.hugging,"Cuddle always selects the close group pose")
     family.napLength=20
     var nested=false,joined=false,hugged=false,released=false
     var stages=[Int]()
